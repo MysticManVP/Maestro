@@ -1,0 +1,1413 @@
+import { useState as state, useEffect, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ReactFlow,
+  Background,
+  Handle,
+  Position,
+  Controls,
+  applyNodeChanges,
+  addEdge,
+  MarkerType,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import "./style.css";
+import {
+  Activity,
+  Workflow,
+  Columns3,
+  ChartNoAxesCombined,
+  Brain,
+  BookOpen,
+  History,
+  Layers,
+  Plug,
+  Settings,
+  FolderOpen,
+  Plus,
+  Square,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  Command,
+  Scan,
+  Ellipsis,
+  Trash2,
+  Crown,
+  ClipboardList,
+  ShieldCheck,
+  Code2,
+  Boxes,
+  X,
+  RotateCcw,
+  Sun,
+  Moon,
+  MessageCircle,
+  ArrowUpRight,
+  Check,
+  Clock3,
+  RefreshCw,
+  Terminal,
+  GitBranch,
+  SlidersHorizontal,
+  Save,
+  Users,
+  Download,
+  Undo2,
+  Network,
+} from "lucide-react";
+const bridge = (window as any).maestro;
+const modes = ["Supervised", "Manual", "Autonomous", "Planning"];
+const providers = [
+  "Codex",
+  "Claude",
+  "Antigravity",
+  "Ollama",
+  "LM Studio",
+  "OpenAI API",
+  "Anthropic API",
+  "Gemini API",
+];
+const views = {
+  Team: Workflow,
+  Board: Columns3,
+  Usage: ChartNoAxesCombined,
+  Memory: Brain,
+  Skills: BookOpen,
+  Checkpoints: History,
+  Presets: Layers,
+  Connections: Plug,
+  Settings,
+};
+const colors = [
+  "#7155e8",
+  "#257ddd",
+  "#13977b",
+  "#ca7640",
+  "#a65ac8",
+  "#5173bf",
+];
+const initial = [
+  "Manager",
+  "Planner",
+  "Reviewer",
+  "Worker 1",
+  "Worker 2",
+  "Worker 3",
+].map((role, i) => ({
+  id: String(i),
+  role,
+  model: "",
+  provider: providers[[0, 1, 0, 2, 1, 0][i]],
+  effort: ["high", "high", "high", "medium", "medium", "medium"][i],
+  instructions: "",
+  mode: "",
+  position: {
+    x: [245, 55, 435, 0, 245, 490][i],
+    y: [0, 160, 160, 325, 325, 325][i],
+  },
+}));
+const routes = ["01", "02", "13", "14", "25"].map((x) => ({
+  id: x,
+  source: x[0],
+  target: x[1],
+}));
+const defaults = {
+  team: initial,
+  edges: routes,
+  settings: {
+    mode: "Supervised",
+    extra: 2,
+    minutes: 30,
+    tokens: 0,
+    dollars: 0,
+    retries: 2,
+    dark: false,
+  },
+  presets: [],
+};
+const icons = [Crown, ClipboardList, ShieldCheck, Code2, Boxes, Terminal];
+function Avatar({ i }) {
+  let Icon = icons[i % 6] || Code2;
+  return (
+    <span className="avatar" style={{ color: colors[i % 6] }}>
+      <Icon size={19} />
+    </span>
+  );
+}
+function Card({ data: { a, i, selected, status, task } }) {
+  return (
+    <div className={"node " + (selected ? "chosen" : "")}>
+      <Handle type="target" position={Position.Top} />
+      <div className="row">
+        <Avatar i={i} />
+        <div className="grow">
+          <strong>{a.role}</strong>
+          <small>
+            {a.provider} · {a.effort || "Default"}
+          </small>
+        </div>
+        <span className={"dot " + status} />
+      </div>
+      <div className="nodetail">{task || status || "Idle"}</div>
+      <Handle type="source" position={Position.Bottom} />
+    </div>
+  );
+}
+const nodeTypes = { agent: Card };
+function Graph({ team, edges, selected, select, stats, update, flow, busy }) {
+  const [nodes, setNodes] = state<any[]>(
+    team.map((a) => ({
+      id: a.id,
+      type: "agent",
+      position: a.position,
+      data: {},
+    })),
+  );
+  useEffect(() => {
+    setNodes((old) =>
+      team.map(
+        (a) =>
+          old.find((n) => n.id === a.id) || {
+            id: a.id,
+            type: "agent",
+            position: a.position,
+            data: {},
+          },
+      ),
+    );
+  }, [team]);
+  return (
+    <ReactFlow
+      nodes={nodes.map((n, i) => ({
+        ...n,
+        data: {
+          a: team.find((a) => a.id === n.id) || team[0],
+          i,
+          selected: n.id === selected,
+          ...stats[n.id],
+        },
+      }))}
+      nodeTypes={nodeTypes}
+      edges={edges
+        .filter(
+          (e) =>
+            team.some((a) => a.id === e.target) &&
+            team.some((a) => a.id === e.source),
+        )
+        .map((e) => {
+          let live = flow === e.id || stats[e.target]?.status === "Working";
+          return {
+            ...e,
+            animated: live,
+            style: {
+              stroke: live ? "#7259e7" : "#aeb6c8",
+              strokeWidth: live ? 2.5 : 1.65,
+            },
+            markerEnd: {
+              type: MarkerType.ArrowClosed,
+              color: live ? "#7259e7" : "#aeb6c8",
+            },
+          };
+        })}
+      onNodesChange={(changes) =>
+        setNodes((old) => applyNodeChanges(changes, old))
+      }
+      onNodeDragStop={(_, n) =>
+        update({
+          team: team.map((a) =>
+            a.id === n.id ? { ...a, position: n.position } : a,
+          ),
+        })
+      }
+      onNodeClick={(_, n) => select(n.id)}
+      onConnect={(c) => {
+        if (!busy && c.source !== c.target)
+          update({ edges: addEdge(c, edges) });
+      }}
+      onEdgeDoubleClick={(_, e) =>
+        !busy && update({ edges: edges.filter((x) => x.id !== e.id) })
+      }
+      fitView
+      fitViewOptions={{ padding: 0.12, maxZoom: 1.14 }}
+      minZoom={0.2}
+      maxZoom={1.7}
+      deleteKeyCode={null}
+      proOptions={{ hideAttribution: true }}
+    >
+      <Background gap={20} size={1.1} color="var(--grid)" />
+      <Controls showInteractive={false} />
+    </ReactFlow>
+  );
+}
+function App() {
+  const [fallback, setFallback] = state({
+    provider: "Codex",
+    model: "",
+    effort: "",
+  });
+  const [info, I] = state<any>({
+      bins: {},
+      local: [],
+      global: [],
+      keys: [],
+      checkpoints: [],
+      tests: [],
+    }),
+    [cfg, C] = state<any>(defaults),
+    [ready, R] = state(false),
+    [page, P] = state("Team"),
+    [sel, S] = state("0"),
+    [tab, T] = state("Setup"),
+    [busy, B] = state(false),
+    [stats, D] = state<any>({}),
+    [tasks, K] = state<any>({}),
+    [chat, H] = state<any[]>([]),
+    [msg, M] = state(""),
+    [questions, Q] = state<any[]>([]),
+    [err, E] = state(""),
+    [flow, F] = state(""),
+    [memory, N] = state(""),
+    [scope, G] = state(false),
+    [preset, V] = state(""),
+    [test, J] = state(""),
+    [modal, L] = state(""),
+    [version, U] = state(""),
+    [revision, Y] = state(0),
+    [api, A] = state<any>({}),
+    [probing, Z] = state(false);
+  const feed = useRef<any>(null);
+  let { team, settings: s, edges, presets } = cfg,
+    a = team.find((t) => t.id === sel) || team[0],
+    st = stats[a.id] || {},
+    q = questions[0];
+  function update(o) {
+    C((c) => ({ ...c, ...o }));
+  }
+  function setting(o) {
+    update({ settings: { ...s, ...o } });
+  }
+  function edit(o) {
+    update({ team: team.map((x) => (x.id === a.id ? { ...a, ...o } : x)) });
+  }
+  const call = async (method, d?: any) => {
+    try {
+      return await bridge.call(method, d);
+    } catch (e) {
+      E(String(e));
+      if (method === "run") B(false);
+    }
+  };
+  const refresh = async () => {
+    let r = await call("refresh");
+    if (r) I((old) => ({ ...old, ...r }));
+  };
+  const addChat = (m) => H((old) => [...old.slice(-150), m]);
+  useEffect(() => {
+    call("init").then((v) => {
+      if (v) {
+        I(v);
+        if (v.config) C(v.config);
+        R(true);
+      }
+    });
+    bridge.listen((e) => {
+      let { type, id, text } = e;
+      if (type === "update") return U(text);
+      if (type === "done") {
+        B(false);
+        Q([]);
+        K((old) =>
+          Object.fromEntries(
+            Object.entries(old).map(([k, t]: any) => [
+              k,
+              { ...t, blocked: e.error },
+            ]),
+          ),
+        );
+        D((old) =>
+          Object.fromEntries(
+            Object.entries(old).map(([k, t]: any) => [
+              k,
+              { ...t, status: "Idle", task: "" },
+            ]),
+          ),
+        );
+        addChat(e);
+        return refresh();
+      }
+      if (type === "snapshot") return refresh();
+      if (type === "question") return Q((old) => [...old, e]);
+      if (type === "spawn") {
+        C((c) => ({
+          ...c,
+          team: [...c.team, e.agent],
+          edges: [...c.edges, { id: "spawn" + id, source: "0", target: id }],
+        }));
+        return;
+      }
+      if (type === "route") {
+        C((c) => ({
+          ...c,
+          team: c.team.map((t) => (t.id === id ? e.agent : t)),
+        }));
+        addChat({ ...e, text: "Switched to " + e.agent.provider });
+        return;
+      }
+      if (type === "handoff") {
+        let name = id + "-" + e.to;
+        F(name);
+        setTimeout(() => F((x) => (x === name ? "" : x)), 2500);
+        return;
+      }
+      if (type === "message") addChat(e);
+      if (type === "task") K((old) => ({ ...old, [e.key]: e }));
+      D((old) => {
+        let o = { ...old[id] };
+        if (type === "task") o.task = text;
+        if (type === "status") {
+          o.status = text;
+          o.size = e.size || o.size;
+        }
+        if (type === "usage") {
+          o.tokens = (o.tokens || 0) + e.tokens;
+          o.cost = (o.cost || 0) + e.cost;
+        }
+        if (type === "log" || type === "diff" || type === "message")
+          o[type] = ((o[type] || "") + text + "\n").slice(-50000);
+        return { ...old, [id]: o };
+      });
+    });
+  }, []);
+  useEffect(() => {
+    if (ready)
+      call("config", {
+        ...cfg,
+        team: team.filter((t) => !t.id.startsWith("extra")),
+        edges: edges.filter((e) => !e.target.startsWith("extra")),
+      });
+  }, [cfg, ready]);
+  useEffect(() => {
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [chat]);
+  const folder = async () => {
+    let r = await call("folder");
+    if (r) {
+      I((o) => ({ ...o, ...r }));
+      J(r.tests[0] || "");
+      reset();
+    }
+  };
+  function reset() {
+    H([]);
+    D({});
+    K({});
+    M("");
+    N("");
+    S("0");
+    update({
+      team: team.filter((x) => !x.id.startsWith("extra")),
+      edges: edges.filter((e) => !e.target.startsWith("extra")),
+    });
+  }
+  async function probe() {
+    Z(true);
+    let v = await call("probe");
+    if (v) I((o) => ({ ...o, ...v }));
+    Z(false);
+  }
+  function send() {
+    if (!msg.trim()) return;
+    if (!info.root) return folder();
+    if (!busy) {
+      L("Start");
+      return;
+    }
+    addChat({ text: msg, from: "You" });
+    call("note", msg);
+    M("");
+  }
+  function start() {
+    update({
+      team: team.filter((t) => !t.id.startsWith("extra")),
+      edges: edges.filter((e) => !e.target.startsWith("extra")),
+    });
+    L("");
+    B(true);
+    K({});
+    P("Team");
+    addChat({ text: msg, from: "You" });
+    call("run", {
+      goal: msg,
+      team: team.filter((t) => !t.id.startsWith("extra")),
+      settings: { ...s, test },
+      routes: edges,
+      history: chat
+        .filter((x) => x.type === "message" || x.from)
+        .slice(-6)
+        .map((x) => ({
+          role: x.from || team.find((t) => t.id === x.id)?.role,
+          summary: x.text.slice(-900),
+        })),
+    });
+    M("");
+  }
+  function remember(items) {
+    let key = scope ? "global" : "local";
+    I({ ...info, [key]: items });
+    call("memory", { global: scope, items });
+  }
+  function add() {
+    let id = crypto.randomUUID();
+    update({
+      team: [
+        ...team,
+        {
+          ...initial[3],
+          id,
+          role: "Worker " + (team.length - 2),
+          position: {
+            x: (team.length % 3) * 245,
+            y: Math.floor(team.length / 3) * 165 + 165,
+          },
+        },
+      ],
+      edges: [...edges, { id: "1-" + id, source: "1", target: id }],
+    });
+    S(id);
+    T("Setup");
+  }
+  let notes = info[scope ? "global" : "local"],
+    skill = page === "Skills";
+  let list = Object.values(stats) as any[],
+    total = list.reduce((n, t) => n + (t.tokens || 0), 0),
+    cost = list.reduce((n, t) => n + (t.cost || 0), 0);
+  let tests = (
+    <label>
+      Verification command
+      <select value={test} onChange={(e) => J(e.target.value)} disabled={busy}>
+        <option value="">No check selected</option>
+        {info.tests.map((t) => (
+          <option key={t}>{t}</option>
+        ))}
+      </select>
+    </label>
+  );
+  let routeEdges = flow
+    ? [
+        ...edges,
+        {
+          id: flow,
+          source: team.find((t) => flow.startsWith(t.id + "-"))?.id,
+          target: team.find((t) => flow.endsWith("-" + t.id))?.id,
+        },
+      ]
+    : edges;
+  return (
+    <div className={"app " + (s.dark ? "dark" : "")}>
+      <aside>
+        <div className="brand">
+          <b>ᗰ</b>Maestro
+        </div>
+        <button
+          className="project"
+          disabled={busy}
+          onClick={folder}
+          title={info.root}
+        >
+          <FolderOpen />
+          <span className="grow">
+            {info.root?.split("\\").pop() || "Open project"}
+          </span>
+          <ChevronDown size={15} />
+        </button>
+        {Object.entries(views).map(([name, Icon], i) => (
+          <div key={name}>
+            {[0, 3, 7].includes(i) && (
+              <h6>{i === 0 ? "Workspace" : i === 3 ? "Library" : "System"}</h6>
+            )}
+            <button
+              className={page === name ? "nav active" : "nav"}
+              onClick={() => P(name)}
+            >
+              <Icon />
+              {name}
+              {!i && <small>{team.length}</small>}
+            </button>
+          </div>
+        ))}
+        <div className="spacer" />
+        <button className="nav" onClick={() => setting({ dark: !s.dark })}>
+          {s.dark ? <Sun /> : <Moon />}
+          {s.dark ? "Light" : "Dark"} mode
+        </button>
+        <button className="nav" disabled={busy} onClick={reset}>
+          <RotateCcw />
+          New session
+        </button>
+      </aside>
+      <main>
+        <header>
+          <h2>{page}</h2>
+          <span className="badge">
+            <i className={"dot " + (busy ? "Ready" : "")} />
+            {busy ? "Running" : "Standby"}
+          </span>
+          <div className="spacer" />
+          {version && (
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => call("update")}
+            >
+              <Download />
+              Update {version}
+            </button>
+          )}
+          <select
+            disabled={busy}
+            value={s.mode}
+            onChange={(e) => setting({ mode: e.target.value })}
+          >
+            {modes.map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
+          <button
+            className="stop"
+            disabled={!busy}
+            onClick={() => call("stop")}
+          >
+            <Square size={13} fill="currentColor" />
+            Stop all
+          </button>
+        </header>
+        {err && (
+          <button className="error" onClick={() => E("")}>
+            {err}
+            <X />
+          </button>
+        )}
+        {page === "Team" ? (
+          <section className="team">
+            <div className="middle">
+              <div className="canvas">
+                <div className="tools">
+                  <span>
+                    <Network /> Team map
+                  </span>
+                  <button disabled={busy} onClick={add}>
+                    <Plus />
+                    Add agent
+                  </button>
+                </div>
+                {ready && (
+                  <Graph
+                    key={revision}
+                    {...{
+                      team,
+                      edges: routeEdges,
+                      selected: a.id,
+                      select: S,
+                      stats,
+                      update,
+                      flow,
+                      busy,
+                    }}
+                  />
+                )}
+              </div>
+              <div className="chat">
+                <div className="row">
+                  <strong>Team chat</strong>
+                  <div className="spacer" />
+                  <small>{total.toLocaleString()} reported tokens</small>
+                </div>
+                <div className="feed" ref={feed}>
+                  {!chat.length ? (
+                    <p>
+                      {info.root
+                        ? "Describe your goal. Maestro will show what gets shared before starting."
+                        : "Open a project to get started. Configure agents here or visit Connections to sign in."}
+                    </p>
+                  ) : (
+                    chat.map((m, i) => (
+                      <div className="entry" key={i}>
+                        <strong>
+                          {m.from ||
+                            team.find((x) => x.id === m.id)?.role ||
+                            "Maestro"}
+                        </strong>{" "}
+                        {m.text}
+                        {typeof m.lesson === "string" && (
+                          <button
+                            onClick={() => {
+                              G(false);
+                              N(m.lesson);
+                              P("Memory");
+                            }}
+                          >
+                            Save lesson
+                          </button>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="compose">
+                  <textarea
+                    rows={2}
+                    value={msg}
+                    onChange={(e) => M(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        send();
+                      }
+                    }}
+                    placeholder={
+                      busy
+                        ? "Send guidance for the next step…"
+                        : "Message the team or @mention an agent…"
+                    }
+                  />
+                  <button
+                    className="primary"
+                    onClick={send}
+                    disabled={!msg.trim()}
+                  >
+                    <ArrowUp />
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="inspector">
+              <h6>Agent inspector</h6>
+              <div className="row">
+                <Avatar i={team.indexOf(a)} />
+                <select value={a.id} onChange={(e) => S(e.target.value)}>
+                  {team.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.role}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="tabs">
+                {["Setup", "Chat", "Logs", "Diff"].map((x) => (
+                  <button
+                    key={x}
+                    className={tab === x ? "active" : ""}
+                    onClick={() => T(x)}
+                  >
+                    {x}
+                  </button>
+                ))}
+              </div>
+              {tab === "Setup" ? (
+                <>
+                  <label>
+                    Role
+                    <input
+                      disabled={busy || team.indexOf(a) < 3}
+                      value={a.role}
+                      onChange={(e) => edit({ role: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Provider
+                    <select
+                      value={a.provider}
+                      onChange={(e) =>
+                        edit({
+                          provider: e.target.value,
+                          model: "",
+                          effort: "",
+                          price: 0,
+                        })
+                      }
+                    >
+                      {providers.map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Model ID
+                    <input
+                      list="models"
+                      placeholder={
+                        providers.indexOf(a.provider) < 3
+                          ? "Provider default"
+                          : "Required"
+                      }
+                      value={a.model}
+                      onChange={(e) => edit({ model: e.target.value })}
+                    />
+                  </label>
+                  <datalist id="models">
+                    {a.provider === "Antigravity" &&
+                      info.models
+                        ?.trim()
+                        .split("\n")
+                        .map((x) => (
+                          <option key={x} value={x.split("\t")[0]} />
+                        ))}
+                  </datalist>
+                  <label>
+                    Reasoning effort
+                    <select
+                      disabled={
+                        ![
+                          "Codex",
+                          "Claude",
+                          "Antigravity",
+                          "OpenAI API",
+                        ].includes(a.provider)
+                      }
+                      value={a.effort}
+                      onChange={(e) => edit({ effort: e.target.value })}
+                    >
+                      <option value="">Provider default</option>
+                      {[
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        ...(["Claude", "Antigravity"].includes(a.provider)
+                          ? ["max"]
+                          : []),
+                      ].map((x) => (
+                        <option value={x} key={x}>
+                          {x}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {a.provider.endsWith("API") && (
+                    <label>
+                      Estimated USD per million tokens
+                      <input
+                        type="number"
+                        min={0}
+                        value={a.price || 0}
+                        onChange={(e) =>
+                          edit({ price: Math.max(0, +e.target.value) })
+                        }
+                      />
+                    </label>
+                  )}
+                  {busy && (
+                    <button
+                      className="primary"
+                      onClick={() => call("switch", a)}
+                    >
+                      Apply switch now
+                    </button>
+                  )}
+                  <label>
+                    Permissions
+                    <select
+                      disabled={busy}
+                      value={a.mode}
+                      onChange={(e) => edit({ mode: e.target.value })}
+                    >
+                      <option value="">Inherit · {s.mode}</option>
+                      {modes.map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Role instructions
+                    <textarea
+                      rows={3}
+                      disabled={busy}
+                      value={a.instructions}
+                      placeholder="Define responsibilities…"
+                      onChange={(e) => edit({ instructions: e.target.value })}
+                    />
+                  </label>
+                  <div className="line" />
+                  <small>
+                    {st.status || "Idle"} · {st.tokens || 0} tokens reported
+                  </small>
+                  <p>
+                    {st.task ||
+                      "Drag between node handles to connect agents. Double-click a connection to remove it."}
+                  </p>
+                  {team.indexOf(a) >= 3 && team.length > 4 && (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        update({
+                          team: team.filter((x) => x !== a),
+                          edges: edges.filter(
+                            (e) => e.source !== a.id && e.target !== a.id,
+                          ),
+                        });
+                        S("0");
+                      }}
+                    >
+                      <Trash2 />
+                      Remove agent
+                    </button>
+                  )}
+                </>
+              ) : (
+                <pre>
+                  {st[{ Chat: "message", Logs: "log", Diff: "diff" }[tab]] ||
+                    "No activity yet."}
+                </pre>
+              )}
+            </div>
+          </section>
+        ) : (
+          <section className="scroll">
+            <div className="sheet">
+              {page === "Board" && (
+                <>
+                  <h1>Task board</h1>
+                  <p>Assignments move through review before completion.</p>
+                  <div className="board">
+                    {["Pending", "Active", "Reviewing", "Completed"].map(
+                      (stage, i) => (
+                        <div key={stage}>
+                          <strong>
+                            <i
+                              className="dot"
+                              style={{ background: colors[i] }}
+                            />{" "}
+                            {stage}
+                          </strong>
+                          {Object.values(tasks)
+                            .filter((x: any) => x.stage === stage)
+                            .map((t: any) => (
+                              <button
+                                className="box"
+                                key={t.key}
+                                onClick={() => {
+                                  S(t.id);
+                                  P("Team");
+                                  T("Chat");
+                                }}
+                              >
+                                {t.text}
+                                <small>
+                                  {team.find((x) => x.id === t.id)?.role}{" "}
+                                  {t.blocked ? "· Blocked" : ""}
+                                </small>
+                              </button>
+                            ))}
+                        </div>
+                      ),
+                    )}
+                  </div>
+                </>
+              )}
+              {page === "Usage" && (
+                <>
+                  <h1>Session usage</h1>
+                  <div className="board">
+                    {[
+                      [total.toLocaleString(), "Reported tokens"],
+                      ["$" + cost.toFixed(4), "Estimated value"],
+                      [team.length, "Agents"],
+                      [Object.keys(tasks).length, "Latest tasks"],
+                    ].map(([n, x]) => (
+                      <div key={x}>
+                        <h2>{n}</h2>
+                        <p>{x}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <p>
+                    Subscription estimates are not invoices. Missing provider
+                    data is excluded. Set a blended rate on API agents for cost
+                    estimates.
+                  </p>
+                  {team.map((t, i) => (
+                    <div className="box row" key={t.id}>
+                      <Avatar i={i} />
+                      <strong>{t.role}</strong>
+                      {t.provider}
+                      <div className="spacer" />
+                      {stats[t.id]?.tokens?.toLocaleString() || "—"} tokens ·{" "}
+                      {stats[t.id]?.cost
+                        ? "$" + stats[t.id].cost.toFixed(4)
+                        : "—"}{" "}
+                    </div>
+                  ))}
+                  <button onClick={probe} disabled={probing}>
+                    <RefreshCw />
+                    Refresh provider quotas
+                  </button>
+                  <pre>
+                    {info.quota ||
+                      "Quota unavailable until reported by Antigravity. Other subscription balances are unavailable."}
+                  </pre>
+                </>
+              )}
+              {(page === "Memory" || skill) && (
+                <>
+                  <h1>{skill ? "Reusable skills" : "Saved memories"}</h1>
+                  <p>
+                    {skill
+                      ? "Save a procedure as instructions for future runs."
+                      : "Session conversations stay in memory. Save useful lessons and preferences here."}{" "}
+                    Enabled items are shared with all selected providers on your
+                    next run.
+                  </p>
+                  <div className="tabs">
+                    {["This project", "Global"].map((x, i) => (
+                      <button
+                        key={x}
+                        className={scope === !!i ? "active" : ""}
+                        onClick={() => {
+                          G(!!i);
+                          N("");
+                        }}
+                      >
+                        {x}
+                      </button>
+                    ))}
+                  </div>
+                  {!scope && !info.root ? (
+                    <button onClick={folder}>Open project</button>
+                  ) : (
+                    <>
+                      <textarea
+                        rows={4}
+                        value={memory}
+                        onChange={(e) => N(e.target.value)}
+                        placeholder={
+                          skill
+                            ? "Write step-by-step guidance…"
+                            : "Add a preference or lesson…"
+                        }
+                      />
+                      <button
+                        className="primary"
+                        disabled={!memory.trim()}
+                        onClick={() => {
+                          remember([
+                            { skill, text: memory, enabled: true },
+                            ...notes,
+                          ]);
+                          N("");
+                        }}
+                      >
+                        <Plus />
+                        Save {skill ? "skill" : "memory"}
+                      </button>
+                      {notes.map(
+                        (n, i) =>
+                          !!n.skill === skill && (
+                            <div className="box" key={i}>
+                              <textarea
+                                value={n.text}
+                                onChange={(e) =>
+                                  remember(
+                                    notes.map((v, j) =>
+                                      i === j
+                                        ? { ...v, text: e.target.value }
+                                        : v,
+                                    ),
+                                  )
+                                }
+                              />
+                              <div className="row">
+                                <button
+                                  onClick={() =>
+                                    remember(
+                                      notes.map((v, j) =>
+                                        i === j
+                                          ? { ...v, enabled: !v.enabled }
+                                          : v,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  {n.enabled ? "Enabled" : "Disabled"}
+                                </button>
+                                <button
+                                  onClick={() =>
+                                    remember(notes.filter((v, j) => i !== j))
+                                  }
+                                >
+                                  <Trash2 />
+                                  Delete
+                                </button>
+                              </div>
+                            </div>
+                          ),
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+              {page === "Checkpoints" && (
+                <>
+                  <h1>Project checkpoints</h1>
+                  <p>
+                    The latest 10 batches of Maestro file writes are saved
+                    locally. Undo works newest first and stops if files changed
+                    again. Test side effects are outside these snapshots.
+                  </p>
+                  {info.checkpoints.map((c, i) => (
+                    <div className="box" key={c.time}>
+                      <details>
+                        <summary>{new Date(c.time).toLocaleString()}</summary>
+                        <pre>{c.diff}</pre>
+                      </details>
+                      {!i && (
+                        <button disabled={busy} onClick={() => L("Undo")}>
+                          <Undo2 />
+                          Undo latest
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {!!info.checkpoints.length && (
+                    <button disabled={busy} onClick={() => L("Clear")}>
+                      Delete checkpoints
+                    </button>
+                  )}
+                </>
+              )}
+              {page === "Presets" && (
+                <>
+                  <h1>Team presets</h1>
+                  <p>
+                    Save the current roles, models, permissions, layout and run
+                    limits.
+                  </p>
+                  <div className="row">
+                    <input
+                      value={preset}
+                      placeholder="Preset name"
+                      onChange={(e) => V(e.target.value)}
+                    />
+                    <button
+                      disabled={!preset.trim() || busy}
+                      className="primary"
+                      onClick={() => {
+                        update({
+                          presets: [
+                            { name: preset, team, edges, settings: s },
+                            ...presets.filter((x) => x.name !== preset),
+                          ],
+                        });
+                        V("");
+                      }}
+                    >
+                      <Save />
+                      Save team
+                    </button>
+                  </div>
+                  {[{ name: "Original team", ...defaults }, ...presets].map(
+                    (x, i) => (
+                      <div key={i} className="box row">
+                        <strong>{x.name}</strong>
+                        {x.team.length} agents · {x.settings.mode}
+                        <div className="spacer" />
+                        <button
+                          disabled={busy}
+                          onClick={() => {
+                            update({
+                              team: x.team,
+                              settings: x.settings,
+                              edges: x.edges,
+                            });
+                            S("0");
+                            Y(revision + 1);
+                            P("Team");
+                          }}
+                        >
+                          Load
+                        </button>
+                        {i > 0 && (
+                          <button
+                            onClick={() =>
+                              update({
+                                presets: presets.filter((v) => v !== x),
+                              })
+                            }
+                          >
+                            <Trash2 />
+                          </button>
+                        )}
+                      </div>
+                    ),
+                  )}
+                </>
+              )}
+              {page === "Connections" && (
+                <>
+                  <h1>Connect your tools</h1>
+                  <p>
+                    1. Install the tools you need. 2. Sign in through each
+                    official CLI. 3. Refresh and choose a model in Team. CLI
+                    accounts use their own billing settings.
+                  </p>
+                  <button disabled={probing} onClick={probe}>
+                    <RefreshCw />
+                    {probing ? "Checking…" : "Refresh tools and models"}
+                  </button>
+                  {[
+                    "Codex",
+                    "Claude",
+                    "Antigravity",
+                    "Git",
+                    "GitHub",
+                    "Ollama",
+                    "LM Studio",
+                  ].map((x, i) => (
+                    <div key={x} className="box row">
+                      <Avatar i={i} />
+                      <div className="grow">
+                        <strong>{x}</strong>
+                        <small>
+                          {i > 4
+                            ? "Local OpenAI-compatible server · " +
+                              (i === 5 ? "11434" : "1234")
+                            : info.bins[x] || "Not detected"}
+                        </small>
+                      </div>
+                      {i < 3 && info.bins[x] && (
+                        <button onClick={() => call("login", x)}>
+                          {x === "Claude" && info.claude
+                            ? "Signed in"
+                            : "Sign in"}
+                        </button>
+                      )}
+                      <button onClick={() => call("open", x)}>
+                        Setup <ArrowUpRight />
+                      </button>
+                    </div>
+                  ))}
+                  <pre>{info.models}</pre>
+                  <h2>Optional API keys</h2>
+                  <p>
+                    Encrypted for this Windows account. API agents may incur
+                    separate charges.
+                  </p>
+                  {providers.slice(5).map((name) => (
+                    <div className="box row" key={name}>
+                      {name}
+                      <input
+                        type="password"
+                        className="grow"
+                        value={api[name] || ""}
+                        onChange={(e) => A({ ...api, [name]: e.target.value })}
+                        placeholder={
+                          info.keys.includes(name) ? "Key saved" : "Paste key"
+                        }
+                      />
+                      <button
+                        onClick={async () => {
+                          await call("key", { name, value: api[name] || "" });
+                          A({ ...api, [name]: "" });
+                          let r = await call("init");
+                          I({ ...info, keys: r.keys });
+                        }}
+                        disabled={!api[name] && !info.keys.includes(name)}
+                      >
+                        {api[name] ? "Save" : "Remove"}
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
+              {page === "Settings" && (
+                <>
+                  <h1>Run controls</h1>
+                  <p>
+                    Planning only produces a plan. Manual prompts for every
+                    model request and edit batch. Supervised asks before writes
+                    and tests. Autonomous allows both without prompting. Only
+                    use trusted folders and scripts.
+                  </p>
+                  <div className="box">
+                    <fieldset disabled={busy}>
+                      {tests}
+                      {[
+                        ["extra", "Additional workers", 0, 12],
+                        ["minutes", "Timeout in minutes", 1, 1440],
+                        ["retries", "Review retries", 0, 10],
+                        ["tokens", "Reported token limit", 0, 100000000],
+                        ["dollars", "Estimated USD limit", 0, 10000],
+                      ].map(([k, title, min, max]: any) => (
+                        <label key={k}>
+                          {title}
+                          <input
+                            type="number"
+                            min={min}
+                            max={max}
+                            value={s[k]}
+                            onChange={(e) =>
+                              setting({
+                                [k]: Math.min(
+                                  max,
+                                  Math.max(min, +e.target.value),
+                                ),
+                              })
+                            }
+                          />
+                        </label>
+                      ))}
+                    </fieldset>
+                    <p>
+                      Zero disables usage limits. Limits are checked between
+                      calls using available reports. Concurrent requests and
+                      missing reports can exceed them.
+                    </p>
+                  </div>
+                  <p>
+                    Maestro {info.version} · Updates require GitHub CLI access
+                    to the private repository.
+                  </p>
+                  <button onClick={() => call("open", "Releases")}>
+                    View releases <ArrowUpRight />
+                  </button>
+                </>
+              )}
+            </div>
+          </section>
+        )}
+      </main>
+      {(q || modal) && (
+        <div className="shade">
+          <div className="dialog">
+            {q ? (
+              <>
+                <h2>{q.text}</h2>
+                <pre>{q.details}</pre>
+                {q.choices.includes("Retry") && (
+                  <div className="box">
+                    <strong>Choose another model</strong>
+                    <label>
+                      Provider
+                      <select
+                        value={fallback.provider}
+                        onChange={(e) =>
+                          setFallback({
+                            provider: e.target.value,
+                            model: "",
+                            effort: "",
+                          })
+                        }
+                      >
+                        {providers.map((x) => (
+                          <option key={x}>{x}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Model ID
+                      <input
+                        value={fallback.model}
+                        placeholder="Provider default"
+                        onChange={(e) =>
+                          setFallback({ ...fallback, model: e.target.value })
+                        }
+                      />
+                    </label>
+                    <button
+                      onClick={async () => {
+                        await call("switch", {
+                          ...fallback,
+                          id: q.id,
+                          price: 0,
+                        });
+                        update({
+                          team: team.map((t) =>
+                            t.id === q.id ? { ...t, ...fallback, price: 0 } : t,
+                          ),
+                        });
+                        call("answer", { id: q.qid, value: "Retry" });
+                        Q((old) => old.slice(1));
+                      }}
+                    >
+                      Resume with {fallback.provider}
+                    </button>
+                  </div>
+                )}
+                <div className="row wrap">
+                  {q.choices.map((x, i) => (
+                    <button
+                      key={x}
+                      className={i ? "" : "primary"}
+                      onClick={() => {
+                        call("answer", { id: q.qid, value: x });
+                        Q((old) => old.slice(1));
+                      }}
+                    >
+                      {x}
+                    </button>
+                  ))}
+                  <button onClick={() => call("stop")}>Stop all</button>
+                </div>
+              </>
+            ) : modal === "Start" ? (
+              <>
+                <h2>Start a {s.mode.toLowerCase()} run?</h2>
+                <p>{info.root}</p>
+                <p>
+                  Selected project text, file names, recent chat and enabled
+                  memories may be sent to{" "}
+                  {Array.from(new Set(team.map((t) => t.provider))).join(", ")}.
+                  Open only trusted projects without secrets. Providers may
+                  retain history or bill usage.
+                </p>
+                <p>
+                  {team
+                    .map((t) => t.role + " · " + (t.mode || s.mode))
+                    .join(" / ")}
+                </p>
+                {s.mode !== "Planning" && tests}
+                {test === "npm run test" && (
+                  <p>Runs lint and build afterward when defined.</p>
+                )}
+                <div className="row">
+                  <button onClick={() => L("")}>Cancel</button>
+                  <button
+                    className="primary"
+                    disabled={!test && s.mode !== "Planning"}
+                    onClick={start}
+                  >
+                    Start run
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2>
+                  {modal === "Undo"
+                    ? "Restore the files in this checkpoint?"
+                    : "Permanently delete all project checkpoints?"}
+                </h2>
+                <div className="row">
+                  <button onClick={() => L("")}>Cancel</button>
+                  <button
+                    onClick={async () => {
+                      L("");
+                      await call(
+                        modal === "Undo" ? "rollback" : "clear",
+                        info.checkpoints[0].time,
+                      );
+                      refresh();
+                    }}
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

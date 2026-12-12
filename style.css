@@ -1,0 +1,497 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  font:
+    14px "Segoe UI Variable",
+    "Segoe UI",
+    sans-serif;
+  overflow: hidden;
+}
+.app {
+  --bg: #f7f8fb;
+  --side: #f0f2f7;
+  --panel: #fff;
+  --ink: #1b2234;
+  --sub: #626e84;
+  --line: #e0e4ec;
+  --accent: #6548db;
+  --tint: #e7e3fa;
+  --grid: #dae0ea;
+  background: var(--bg);
+  color: var(--ink);
+  height: 100vh;
+  display: grid;
+  grid-template-columns: 210px 1fr;
+}
+.dark {
+  color-scheme: dark;
+  --bg: #181a22;
+  --side: #20222d;
+  --panel: #252833;
+  --ink: #f3f3fc;
+  --sub: #aab2c9;
+  --line: #393c49;
+  --accent: #b7a4ff;
+  --tint: #393252;
+  --grid: #373b47;
+}
+aside,
+.middle,
+main,
+.chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+aside {
+  background: var(--side);
+  border-right: 1px solid var(--line);
+  padding: 18px 13px;
+  overflow: auto;
+}
+.brand,
+.row,
+button,
+header,
+.tools,
+.tools span,
+.tabs,
+.badge,
+.compose {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand {
+  font-size: 22px;
+  font-weight: 680;
+  letter-spacing: -0.8px;
+  padding: 0 8px 26px;
+}
+.brand b {
+  background: linear-gradient(135deg, #9276ff, #4233ba);
+  border-radius: 10px;
+  color: white;
+  width: 33px;
+  height: 33px;
+  text-align: center;
+  font: 700 23px/32px "Segoe UI";
+}
+button,
+input,
+select,
+textarea {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  font: inherit;
+  padding: 9px 11px;
+  outline: none;
+  min-width: 0;
+}
+button,
+select,
+summary {
+  cursor: pointer;
+}
+button {
+  font-weight: 550;
+  white-space: nowrap;
+  justify-content: center;
+  font-size: 13px;
+  gap: 7px;
+  transition: background 0.15s;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button:not(:disabled):hover {
+  background: var(--tint);
+  color: var(--accent);
+}
+:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+button svg,
+.tools svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.project,
+.nav {
+  width: 100%;
+  justify-content: flex-start;
+}
+.project {
+  padding: 12px;
+}
+.nav {
+  border: 0;
+  background: none;
+  padding: 10px 12px;
+  font-size: 14px;
+  gap: 12px;
+  color: var(--sub);
+  margin-bottom: 2px;
+}
+.active,
+.nav.active {
+  background: var(--tint);
+  color: var(--accent);
+}
+.nav small {
+  margin-left: auto;
+}
+h6 {
+  margin: 25px 12px 9px;
+  text-transform: uppercase;
+  letter-spacing: 1.4px;
+  font-size: 10px;
+  color: var(--sub);
+}
+.spacer {
+  flex: 1;
+}
+.grow {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+header {
+  height: 70px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 0 24px;
+  flex-shrink: 0;
+}
+h2,
+h1 {
+  margin: 0;
+  letter-spacing: -0.5px;
+}
+h2 {
+  font-size: 20px;
+}
+.badge {
+  color: var(--sub);
+  background: var(--side);
+  font-size: 12px;
+  border-radius: 20px;
+  padding: 5px 10px;
+  gap: 6px;
+}
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #adb5c6;
+}
+.Working,
+.Testing {
+  background: #7657ef;
+  box-shadow: 0 0 0 4px #805ce428;
+}
+.Ready {
+  background: #13aa83;
+}
+.Waiting {
+  background: #e49839;
+}
+.stop,
+.error {
+  color: #da3545;
+}
+.primary {
+  background: #674de2;
+  color: #fff;
+  border-color: transparent;
+}
+.team {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 302px;
+  flex: 1;
+  min-height: 0;
+}
+.canvas {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  padding-top: 52px;
+  background: radial-gradient(ellipse at 55% 45%, #a598fc10, transparent 70%);
+}
+.tools {
+  position: absolute;
+  top: 14px;
+  left: 22px;
+  right: 20px;
+  justify-content: space-between;
+  font-weight: 600;
+}
+.tools span {
+  color: var(--sub);
+}
+.node,
+.box,
+.dialog {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  box-shadow:
+    0 3px 10px #1e305008,
+    0 1px 2px #1e305009;
+}
+.node {
+  width: 205px;
+  padding: 15px 16px 9px;
+  box-shadow:
+    0 5px 14px #2833530c,
+    0 1px 3px #28335310;
+}
+.chosen {
+  border-color: #8063ef;
+  box-shadow:
+    0 0 0 3px #8063ef1e,
+    0 4px 20px #7356f114;
+}
+.avatar {
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
+  place-items: center;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 11px;
+  flex-shrink: 0;
+}
+small {
+  font-size: 12px;
+  display: block;
+  color: var(--sub);
+  margin-top: 3px;
+}
+.nodetail {
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+  margin-top: 11px;
+  color: var(--sub);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.react-flow .react-flow__handle {
+  background: #a394de;
+  border: 1px solid var(--panel);
+  width: 9px;
+  height: 9px;
+}
+.react-flow__controls {
+  overflow: hidden;
+  border-radius: 8px;
+}
+.react-flow__controls button {
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.react-flow__controls svg {
+  fill: currentColor;
+}
+.inspector,
+.chat {
+  background: var(--panel);
+  padding: 19px 21px;
+  overflow: auto;
+}
+.inspector {
+  border-left: 1px solid var(--line);
+}
+.inspector h6 {
+  margin: 3px 0 17px;
+}
+.inspector .row select {
+  flex: 1;
+  border: 0;
+  font-size: 17px;
+  font-weight: 640;
+}
+.tabs {
+  background: var(--side);
+  border-radius: 10px;
+  padding: 4px;
+  gap: 0;
+  margin: 20px 0;
+}
+.tabs button {
+  background: none;
+  flex: 1;
+  border: 0;
+  padding: 7px;
+}
+.tabs .active {
+  background: var(--panel);
+  box-shadow: 0 1px 5px #1112;
+  color: var(--ink);
+}
+label {
+  display: block;
+  margin: 16px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+}
+label input,
+label select,
+label textarea,
+textarea {
+  display: block;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 400;
+  margin: 6px 0;
+}
+textarea {
+  resize: vertical;
+}
+.line {
+  height: 1px;
+  background: var(--line);
+  margin: 20px 0;
+}
+p {
+  color: var(--sub);
+  line-height: 1.6;
+  font-size: 13px;
+}
+.chat {
+  height: clamp(192px, 25vh, 295px);
+  border-top: 1px solid var(--line);
+  padding: 16px 22px;
+  gap: 8px;
+}
+.feed {
+  flex: 1;
+  overflow: auto;
+}
+.entry,
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  margin: 7px 0;
+  font-size: 13px;
+}
+.entry strong {
+  color: var(--accent);
+  margin-right: 7px;
+}
+.compose {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 4px 10px;
+  background: var(--bg);
+}
+.compose:focus-within {
+  border-color: var(--accent);
+}
+.compose textarea {
+  background: none;
+  border: none;
+  resize: none;
+  box-shadow: none;
+  margin: 0;
+}
+.scroll {
+  overflow: auto;
+  flex: 1;
+}
+.sheet {
+  max-width: 950px;
+  padding: 40px;
+  margin: auto;
+}
+.box {
+  padding: 18px;
+  margin: 13px 0;
+}
+.board {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 13px;
+  margin: 25px 0;
+}
+.board > div {
+  background: var(--side);
+  padding: 18px;
+  border-radius: 14px;
+  min-height: 115px;
+  overflow: hidden;
+}
+.board button {
+  display: block;
+  white-space: normal;
+  text-align: left;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.shade {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #10142866;
+  backdrop-filter: blur(5px);
+  z-index: 100;
+}
+.dialog {
+  padding: 26px;
+  width: min(710px, 86vw);
+  max-height: 86vh;
+  overflow: auto;
+}
+.dialog pre {
+  max-height: 50vh;
+  overflow: auto;
+  background: var(--bg);
+  padding: 14px;
+  margin: 20px 0;
+}
+.wrap {
+  flex-wrap: wrap;
+}
+fieldset {
+  border: none;
+}
+.error {
+  white-space: normal;
+}
+summary {
+  padding: 10px;
+}
+@media (max-width: 1250px) {
+  .app {
+    grid-template-columns: 175px 1fr;
+  }
+  .team {
+    grid-template-columns: minmax(0, 1fr) 265px;
+  }
+  .inspector {
+    padding: 16px;
+  }
+  .brand {
+    font-size: 20px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

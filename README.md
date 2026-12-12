@@ -1,0 +1,38 @@
+# Maestro
+
+A Windows desktop workspace for a team of coding agents. Assign roles across Codex, Claude Code and Antigravity, review file proposals and follow progress on a live team map.
+
+[Download the Windows x64 installer](https://github.com/vijaypenmetsa2/Maestro/releases/latest) · [Implementation plan](Maestro-Plan.md)
+
+![Maestro team map](team.png)
+
+## Start a session
+
+1. Run Maestro-Windows-x64.exe. This private preview is unsigned. Check the SHA-256 digest on the release before installing.
+2. In **Connections**, install any missing tools and sign in with the provider's own CLI. Refresh tools after installation. Windows may require restarting Maestro to see PATH changes. GitHub CLI signed in to the repository is needed for the in-app update button.
+3. Open a trusted project. Choose a provider and reasoning effort on each node. Leave the CLI model blank for the provider default. Effort support varies by model. For a local server, use the model ID served by Ollama on port 11434 or LM Studio on 1234. Direct API connections require a separate key and model ID.
+4. Try **Planning** first. For edits, select **Supervised**, describe one small change and choose the verification command. Install the project's own runtime and dependencies first. Selecting npm test also runs existing lint and build scripts. The manager assigns work to connected workers. Add an agent and customize its role for specialized work.
+5. Inspect context, proposed diffs, tests and the reviewer decision. Use **Checkpoints** to undo the newest batch if needed. Rejected or failed work may remain on disk. A failed isolated run may retain a worktree whose path is in the manager logs.
+6. Use **New session** to discard chat and metrics. Save useful lessons as project memory or global preferences. Skills are reusable text instructions. Team presets include roles and permissions.
+
+Start a message with `@Planner ` or another role name for a direct reply without file changes. During execution, guidance is picked up on subsequent turns. Apply switch now restarts an active provider request with its handoff packet. Failed requests allow retry, takeover or stop. Drag between handles to share summaries along a connection. Double-click a link to remove it. Core planning and review stages are fixed.
+
+## Boundaries of this preview
+
+- Use trusted repositories and CLI configurations. Maestro runs providers in temporary directories and applies structured text proposals in the host. Native CLI policies, account settings, session history and hooks are independent. Manual asks about Maestro actions, not every internal provider operation. Planning does not apply project edits. Autonomous can write files and run project scripts as your Windows user.
+- Project paths, selected text, previous summaries, verification output and enabled memory can reach selected providers. Heuristic filtering cannot guarantee secret removal. Avoid projects containing sensitive data. Native tool accounts control their own charges. API keys, settings, saved memory and the last ten checkpoint batches use Electron safeStorage and local SQLite.
+- Session context is bounded and uses ranked files, task summaries and diffs. There is no shared provider cache. The first version supports small text edits and additions. It skips hidden, sensitive, linked, binary and large files. It does not support file deletion proposals. Scope the request narrowly. Large diffs block completion. Tests can have side effects outside the checkpoint.
+- Workers draft in parallel. Maestro combines their changes, checks for external modifications and writes centrally. A manager can request a shared isolated worktree for a clean Git checkout. Review ambiguous merges and keep separate backups.
+- Token and dollar thresholds use available reports between calls. They are approximate and can be exceeded. Antigravity can report quota through Refresh. API rates are user-entered estimates. Stop all ends managed local work, but cannot recall requests already processed remotely.
+- The update button checks the latest GitHub release and verifies its SHA-256 asset digest through authenticated GitHub CLI. This does not provide publisher signing. A clean-machine installation, updates, every provider option and a comprehensive security review remain to be verified.
+
+## Development
+
+Use Windows x64 with Node.js 24 and npm. Run `npm ci`, then `npm start`. The host uses Electron, SQLite, React, React Flow and TypeScript. Build with `npm run pack`. The Windows installer is placed in dist.
+
+- `npm test` exercises the coordinator, permissions, rework, file validation and failure handling without network calls.
+- `npm run typecheck` checks the renderer.
+- `npm run smoke` opens all desktop views in an isolated hidden window.
+- `node integration.js` is an optional live test using all three configured CLI accounts. It consumes provider usage and changes a synthetic text fixture in a temporary folder.
+
+The plan describes intended behavior beyond this preview. Repository visibility stays private pending review and owner approval. Source code is MIT licensed. Third-party tools retain their own terms.

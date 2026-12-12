@@ -1,0 +1,65 @@
+{
+  "name": "maestro-desktop",
+  "version": "0.1.0",
+  "description": "A Windows workspace for AI coding teams",
+  "main": "out/main.js",
+  "scripts": {
+    "build": "node build.js",
+    "start": "npm run build && electron .",
+    "test": "node --test test.js",
+    "typecheck": "tsc",
+    "smoke": "npm run build && electron . --maestro-self-test",
+    "pack": "npm run build && electron-builder --win nsis --x64 --publish never"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vijaypenmetsa2/Maestro.git"
+  },
+  "keywords": [],
+  "author": "vijaypenmetsa2",
+  "license": "MIT",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/vijaypenmetsa2/Maestro/issues"
+  },
+  "homepage": "https://github.com/vijaypenmetsa2/Maestro#readme",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@xyflow/react": "^12.12.1",
+    "diff": "^9.0.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.91.0",
+    "prettier": "^3.10.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2"
+  },
+  "productName": "Maestro",
+  "private": true,
+  "overrides": {
+    "tar": "8.1.8",
+    "minimatch": "11.0.12",
+    "glob": "15.0.3"
+  },
+  "build": {
+    "appId": "io.github.vijaypenmetsa2.maestro",
+    "files": [
+      "out/**/*"
+    ],
+    "win": {
+      "icon": "maestro.ico",
+      "artifactName": "Maestro-Windows-x64.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "installer.nsh"
+    }
+  }
+}

@@ -1,0 +1,169 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("node:path"),
+  os = require("node:os");
+const w = require("./workspace"),
+  { Run } = require("./engine"),
+  { parseResponse } = require("./providers");
+function fixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "maestro-test-"));
+  fs.writeFileSync(path.join(root, "value.txt"), "0");
+  return root;
+}
+function harness(options = {}) {
+  const root = fixture(),
+    events = [],
+    backups = [];
+  const team = ["Manager", "Planner", "Reviewer", "Worker", "Second"].map(
+    (role, i) => ({ role, id: String(i), provider: "fake" + i }),
+  );
+  let r = new Run({
+    root,
+    team,
+    memory: [],
+    goal: "Fix value",
+    settings: { mode: "Autonomous", minutes: 1, retries: 1, extra: 1 },
+    snapshot: (c) => backups.push(c),
+    send: (e) => events.push(e),
+    call: async (a) => ({
+      body: {
+        summary: "ok",
+        tasks: [{ worker: "3", title: "Fix", files: ["value.txt"] }],
+        edits: [{ path: "value.txt", content: "1" }],
+        approved: true,
+      },
+    }),
+    ...options,
+  });
+  r.check = async () => ({ passed: true });
+  return { r, events, backups, root };
+}
+test("reject traversal, links, credentials, Windows device paths and ADS", () => {
+  const root = fixture();
+  for (let p of [
+    "../x",
+    "x/.git/config",
+    "a\\x",
+    "aux.txt",
+    "C:/x",
+    "x:stream",
+    "x.",
+    "secrets.txt",
+    ".env",
+    "a/../b",
+  ])
+    assert.throws(() => w.locate(root, p));
+  fs.linkSync(path.join(root, "value.txt"), path.join(root, "other.txt"));
+  assert.throws(() => w.read(root, "other.txt"));
+});
+test("external changes prevent the whole write batch", () => {
+  const root = fixture(),
+    edits = w.proposal(root, { "value.txt": "0" }, [
+      { path: "new", content: "x" },
+      { path: "value.txt", content: "1" },
+    ]);
+  fs.writeFileSync(path.join(root, "value.txt"), "user");
+  assert.throws(() => w.apply(root, edits));
+  assert.equal(w.read(root, "new"), null);
+  assert.equal(w.read(root, "value.txt"), "user");
+});
+test("review rejection causes a revision with prior feedback and checkpoints", async () => {
+  const { r, root, backups } = harness();
+  let n = 0,
+    prior = r.call;
+  r.call = async (a, p) => {
+    let v = await prior(a);
+    if (a.id === "2") {
+      v.body.approved = ++n === 2;
+      v.body.summary = "revise value";
+    }
+    if (a.id === "3" && n) {
+      assert.match(p, /revise value/);
+      v.body.edits[0].content = "2";
+    }
+    return v;
+  };
+  assert.equal(await r.execute(), "Reviewed and tested");
+  assert.equal(w.read(root, "value.txt"), "2");
+  assert.equal(backups[1][0].before, "1");
+});
+test("manual approvals block access until user answers", async () => {
+  const { r, events, root } = harness();
+  r.settings.mode = "Manual";
+  r.send = (e) => {
+    if (e.type === "question")
+      queueMicrotask(() => r.answer({ id: e.qid, value: "Stop" }));
+  };
+  await assert.rejects(r.execute(), /Stopped/);
+  assert.equal(w.read(root, "value.txt"), "0");
+});
+test("planning never invokes workers or writes files", async () => {
+  const { r, backups } = harness();
+  r.settings.mode = "Planning";
+  assert.equal(await r.execute(), "Plan ready");
+  assert.equal(backups.length, 0);
+});
+test("failed tests override reviewer approval", async () => {
+  const { r } = harness();
+  r.check = async () => ({ passed: false, output: "failure" });
+  await assert.rejects(r.execute(), /Revision limit/);
+});
+test("quota error waits for user-selected provider", async () => {
+  const { r } = harness();
+  let old = r.call,
+    asked = false;
+  r.call = async (a) => {
+    if (a.provider === "fake1") throw Error("429");
+    return old(a);
+  };
+  r.send = (e) => {
+    if (e.type === "question") {
+      assert.match(e.details, /429/);
+      asked = true;
+      queueMicrotask(() => r.answer({ id: e.qid, value: e.choices[1] }));
+    }
+  };
+  await r.execute();
+  assert.ok(asked);
+  assert.equal(r.team[1].provider, "fake0");
+});
+test("overlapping workers produce one manager resolution", async () => {
+  const { r, root } = harness();
+  let old = r.call;
+  r.call = async (a, p) => {
+    let res = await old(a);
+    res.body.tasks.push({ worker: "4", title: "second" });
+    if (a.id === "4") res.body.edits[0].content = "3";
+    if (p.includes("Merge both"))
+      Object.assign(res.body, { content: "4", uncertain: false });
+    return res;
+  };
+  await r.execute();
+  assert.equal(w.read(root, "value.txt"), "4");
+});
+test("stop aborts in-flight work", async () => {
+  const { r } = harness({
+    call: async (a, p, signal) =>
+      new Promise((_, reject) => {
+        signal.onabort = () => reject(Error("stopped"));
+        queueMicrotask(() => r.stop());
+      }),
+  });
+  await assert.rejects(r.execute());
+});
+test("antigravity structured usage", () => {
+  let v = parseResponse(
+    JSON.stringify({
+      event: "result",
+      result: {
+        response: "ok",
+        status: "SUCCESS",
+        usage: { total_tokens: 50 },
+      },
+    }),
+    "Antigravity",
+  );
+  assert.equal(v.tokens, 50);
+  assert.equal(v.body, "ok");
+});
