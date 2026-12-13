@@ -328,30 +328,173 @@ function UsageMeters({ name, quotas, totals, limits }) {
     </div>
   );
 }
+
+function ModelPicker({ agent, info, onChange, probing, refresh }) {
+  const name = agent.provider,
+    items = info.services?.[name]?.models || [],
+    native = providers.indexOf(name) < 3;
+  return (
+    <div className="modelPicker">
+      <label>
+        Model
+        <select
+          aria-label="Model"
+          value={agent.model}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          <option value="" disabled={!native}>
+            {native
+              ? "Provider default"
+              : items.length
+                ? "Choose a model"
+                : probing
+                  ? "Checking models…"
+                  : "No models available"}
+          </option>
+          {agent.model && !items.some((x) => x.id === agent.model) && (
+            <option value={agent.model}>{agent.model} · saved</option>
+          )}
+          {items.map((m) => (
+            <option key={m.id} value={m.id} title={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        aria-label="Refresh models"
+        title="Refresh models"
+        disabled={probing}
+        onClick={() => refresh(false)}
+      >
+        <RefreshCw className={probing ? "spin" : ""} />
+      </button>
+      {!probing && !items.length && <small>Check {name} in Connections.</small>}
+    </div>
+  );
+}
+function ServerDialog({ base, close, saved }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [address, setAddress] = state(base),
+    [pending, setPending] = state(false),
+    [result, setResult] = state("");
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  async function test(save) {
+    setPending(true);
+    setResult("");
+    try {
+      const r = await bridge.call("lmServer", { address, save });
+      if (save) {
+        saved(r);
+        close();
+      } else
+        setResult("Connected · " + r.service.models.length + " models found");
+    } catch (e) {
+      setResult(
+        "Could not connect. Check the address and make sure the server is running. " +
+          String(e).split("Error: ").pop(),
+      );
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <dialog
+      className="dialog lmDialog"
+      aria-label="LM Studio server"
+      ref={ref}
+      onCancel={close}
+    >
+      <div className="row">
+        <h2>LM Studio server</h2>
+        <span className="spacer" />
+        <button aria-label="Close" onClick={close}>
+          <X />
+        </button>
+      </div>
+      <p>
+        Paste the server URL from LM Studio’s Developer tab. Maestro uses this
+        address for model discovery and chat. Only use a server you trust.
+      </p>
+      <label>
+        Server address
+        <input
+          autoFocus
+          value={address}
+          disabled={pending}
+          placeholder="http://localhost:1234"
+          onChange={(e) => {
+            setAddress(e.target.value);
+            setResult("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") test(true);
+          }}
+        />
+      </label>
+      <p role="status">{pending ? "Checking server…" : result}</p>
+      <div className="row">
+        <button disabled={pending} onClick={() => test(false)}>
+          Test connection
+        </button>
+        <span className="spacer" />
+        <button
+          disabled={pending || !address.trim()}
+          className="primary"
+          onClick={() => test(true)}
+        >
+          Save and connect
+        </button>
+      </div>
+    </dialog>
+  );
+}
 function App() {
+  const [serverOpen, server] = state(false);
+  const probeID = useRef(0);
+
   const [quotas, setQuotas] = state<any>({}),
     [totals, setTotals] = state<any>({}),
     [loadingLimits, setLoadingLimits] = state(false),
     [moreProviders, more] = state(false),
     [lastRead, setLastRead] = state("");
   const lastSync = useRef(0);
+  const syncTimer = useRef<any>(null);
   const syncUsage = async (force = false) => {
     const counts = await call("totals");
     if (counts) setTotals(counts);
-    if (!force && Date.now() - lastSync.current < 60000) return;
+    if (!force && Date.now() - lastSync.current < 10000) {
+      clearTimeout(syncTimer.current);
+      syncTimer.current = setTimeout(
+        () => syncUsage(true),
+        10000 - (Date.now() - lastSync.current),
+      );
+      return;
+    }
+    clearTimeout(syncTimer.current);
     lastSync.current = Date.now();
     setLoadingLimits(true);
     const report = await call("quotas");
     if (report) {
       setQuotas(report);
-      setLastRead(new Date().toLocaleTimeString());
+      setLastRead(new Date().toTimeString().slice(0, 8));
     }
     setLoadingLimits(false);
   };
   useEffect(() => {
     syncUsage();
-    const timer = setInterval(() => syncUsage(), 600000);
-    return () => clearInterval(timer);
+    const tick = () => {
+      if (!document.hidden) syncUsage();
+    };
+    const timer = setInterval(tick, 60000);
+    window.addEventListener("focus", tick);
+    return () => {
+      clearTimeout(syncTimer.current);
+      clearInterval(timer);
+      window.removeEventListener("focus", tick);
+    };
   }, []);
 
   const [mapOpen, showMap] = state(false);
@@ -418,6 +561,18 @@ function App() {
     let r = await call("refresh");
     if (r) I((old) => ({ ...old, ...r }));
   };
+  useEffect(() => {
+    if (page !== "Connections") return;
+    if (ready) probe(false);
+    const check = () => probe(false);
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [page]);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setInterval(() => syncUsage(), 30000);
+    return () => clearInterval(timer);
+  }, [busy]);
   const addChat = (m) => H((old) => [...old.slice(-150), m]);
   useEffect(() => {
     call("init").then((v) => {
@@ -429,10 +584,17 @@ function App() {
           C(v.config);
         }
         R(true);
+        probe(false);
       }
     });
     bridge.listen((e) => {
       let { type, id, text } = e;
+      if (type === "quota") {
+        setQuotas((old) => ({ ...old, [e.provider]: e.windows }));
+        return;
+      }
+      if (type === "usage") syncUsage();
+      if (type === "recheck") probe(true);
       if (type === "update") return U(text);
       if (type === "done") {
         syncUsage();
@@ -533,10 +695,12 @@ function App() {
       edges: edges.filter((e) => !e.target.startsWith("extra")),
     });
   }
-  async function probe() {
-    syncUsage(true);
+  async function probe(withUsage = true) {
+    const id = ++probeID.current;
+    if (withUsage) syncUsage(true);
     Z(true);
     let v = await call("probe");
+    if (id !== probeID.current) return;
     if (v) I((o) => ({ ...o, ...v }));
     Z(false);
   }
@@ -663,6 +827,7 @@ function App() {
         <div className="quotaPanel">
           <div className="row">
             <h6>Usage</h6>
+            {lastRead && <small style={{ fontSize: 10 }}>{lastRead}</small>}
             <div className="spacer" />
             <button
               title={
@@ -1252,16 +1417,18 @@ function App() {
               )}
               {page === "Connections" && (
                 <>
-                  <h1>Connect your tools</h1>
+                  <div className="row">
+                    <h1>Connections</h1>
+                    <div className="spacer" />
+                    <button disabled={probing} onClick={() => probe(true)}>
+                      <RefreshCw className={probing ? "spin" : ""} />
+                      {probing ? "Checking…" : "Refresh"}
+                    </button>
+                  </div>
                   <p>
-                    1. Install the tools you need. 2. Sign in through each
-                    official CLI. 3. Refresh and choose a model in Agent map.
-                    CLI accounts use their own billing settings.
+                    Choose models in the agent map. Subscription tools use the
+                    account signed in on this computer.
                   </p>
-                  <button disabled={probing} onClick={probe}>
-                    <RefreshCw />
-                    {probing ? "Checking…" : "Refresh tools and models"}
-                  </button>
                   {[
                     "Codex",
                     "Claude",
@@ -1270,31 +1437,103 @@ function App() {
                     "GitHub",
                     "Ollama",
                     "LM Studio",
-                  ].map((x, i) => (
-                    <div key={x} className="box row">
-                      <Avatar i={i} />
-                      <div className="grow">
-                        <strong>{x}</strong>
-                        <small>
-                          {i > 4
-                            ? "Local OpenAI-compatible server · " +
-                              (i === 5 ? "11434" : "1234")
-                            : info.bins[x] || "Not detected"}
-                        </small>
+                  ].map((name, i) => {
+                    const service = info.services?.[name],
+                      live = quotas[name]?.five || quotas[name]?.week;
+                    let status = service?.status || "Checking…";
+                    if (
+                      live &&
+                      !["Not installed", "Signed out"].includes(status)
+                    )
+                      status = "Signed in";
+                    const ok = ["Signed in", "Installed", "Connected"].includes(
+                      status,
+                    );
+                    const count = service?.models?.length;
+                    const path =
+                      name === "LM Studio"
+                        ? info.lmBase
+                        : name === "Ollama"
+                          ? "http://127.0.0.1:11434"
+                          : info.bins[name];
+                    return (
+                      <div key={name}>
+                        {[0, 3, 5].includes(i) && (
+                          <h6>
+                            {i === 0
+                              ? "Subscription agents"
+                              : i === 3
+                                ? "Developer tools"
+                                : "Local servers"}
+                          </h6>
+                        )}
+                        <div
+                          className="box row connection"
+                          data-provider={name}
+                        >
+                          <Avatar i={i} />
+                          <div className="grow">
+                            <strong>
+                              {name === "GitHub"
+                                ? "GitHub CLI"
+                                : name === "Claude"
+                                  ? "Claude Code"
+                                  : name}
+                            </strong>
+                            <small title={path}>
+                              {count ? count + " models · " : ""}
+                              {path || "Not detected"}
+                            </small>
+                          </div>
+                          <span
+                            className={
+                              "connectionState " + (ok ? "connected" : "")
+                            }
+                          >
+                            <i className="dot" />
+                            {status}
+                          </span>
+                          {name === "LM Studio" && (
+                            <button
+                              className="configureLM"
+                              disabled={busy}
+                              onClick={() => server(true)}
+                            >
+                              Server address
+                            </button>
+                          )}
+                          {status === "Signed out" && (
+                            <button onClick={() => call("login", name)}>
+                              Sign in
+                            </button>
+                          )}
+                          {status === "Unverified" && (
+                            <button onClick={() => probe(true)}>Retry</button>
+                          )}
+                          {(status === "Not installed" || (i >= 5 && !ok)) && (
+                            <button onClick={() => call("open", name)}>
+                              Setup <ArrowUpRight />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      {i < 3 && info.bins[x] && (
-                        <button onClick={() => call("login", x)}>
-                          {x === "Claude" && info.claude
-                            ? "Signed in"
-                            : "Sign in"}
-                        </button>
-                      )}
-                      <button onClick={() => call("open", x)}>
-                        Setup <ArrowUpRight />
-                      </button>
-                    </div>
-                  ))}
-                  <pre>{info.models}</pre>
+                    );
+                  })}
+                  {serverOpen && (
+                    <ServerDialog
+                      base={info.lmBase}
+                      close={() => server(false)}
+                      saved={(r) => {
+                        probeID.current++;
+                        Z(false);
+                        I((old) => ({
+                          ...old,
+                          lmBase: r.base,
+                          services: { ...old.services, "LM Studio": r.service },
+                        }));
+                      }}
+                    />
+                  )}
                   <h2>Optional API keys</h2>
                   <p>
                     Encrypted for this Windows account. API agents may incur
@@ -1302,7 +1541,14 @@ function App() {
                   </p>
                   {providers.slice(5).map((name) => (
                     <div className="box row" key={name}>
-                      {name}
+                      <div>
+                        {name}
+                        <small>
+                          {info.services?.[name]?.models?.length
+                            ? info.services[name].models.length + " models"
+                            : info.services?.[name]?.status}
+                        </small>
+                      </div>
                       <input
                         type="password"
                         className="grow"
@@ -1317,7 +1563,8 @@ function App() {
                           await call("key", { name, value: api[name] || "" });
                           A({ ...api, [name]: "" });
                           let r = await call("init");
-                          I({ ...info, keys: r.keys });
+                          I((old) => ({ ...old, keys: r.keys }));
+                          probe(false);
                         }}
                         disabled={!api[name] && !info.keys.includes(name)}
                       >
@@ -1484,28 +1731,13 @@ function App() {
                       ))}
                     </select>
                   </label>
-                  <label>
-                    Model ID
-                    <input
-                      list="models"
-                      placeholder={
-                        providers.indexOf(a.provider) < 3
-                          ? "Provider default"
-                          : "Required"
-                      }
-                      value={a.model}
-                      onChange={(e) => edit({ model: e.target.value })}
-                    />
-                  </label>
-                  <datalist id="models">
-                    {a.provider === "Antigravity" &&
-                      info.models
-                        ?.trim()
-                        .split("\n")
-                        .map((x) => (
-                          <option key={x} value={x.split("\t")[0]} />
-                        ))}
-                  </datalist>
+                  <ModelPicker
+                    agent={a}
+                    info={info}
+                    probing={probing}
+                    refresh={probe}
+                    onChange={(model) => edit({ model })}
+                  />
                   <label>
                     Reasoning effort
                     <select
@@ -1643,17 +1875,18 @@ function App() {
                         ))}
                       </select>
                     </label>
-                    <label>
-                      Model ID
-                      <input
-                        value={fallback.model}
-                        placeholder="Provider default"
-                        onChange={(e) =>
-                          setFallback({ ...fallback, model: e.target.value })
-                        }
-                      />
-                    </label>
+                    <ModelPicker
+                      agent={fallback}
+                      info={info}
+                      probing={probing}
+                      refresh={probe}
+                      onChange={(model) => setFallback({ ...fallback, model })}
+                    />
                     <button
+                      disabled={
+                        providers.indexOf(fallback.provider) >= 3 &&
+                        !fallback.model
+                      }
                       onClick={async () => {
                         await call("switch", {
                           ...fallback,

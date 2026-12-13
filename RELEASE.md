@@ -1,8 +1,9 @@
-Maestro 0.1.2 adds five-hour and weekly usage bars below Settings in the chat-first Windows app.
+Maestro 0.1.3 · Windows x64 private preview
 
-- See subscription percentages used for Codex, Claude Code and Antigravity. Hover to see reset times or click the refresh icon.
-- Expand All providers for API and local token totals. Set optional display targets in Usage.
-- Switch themes in Settings → Appearance.
-- Open Agent map to inspect your live team and close it with Escape.
+- Select a model from a provider-specific dropdown in the agent inspector or takeover dialog. Refresh the catalog without typing IDs.
+- Permission menus now follow the active theme.
+- Connections checks account status for Codex, Claude Code, Antigravity and GitHub CLI. Git and local servers show installation or connectivity instead.
+- Use Connections → LM Studio → Server address to test and save your server URL.
+- Usage refreshes on activity and focus, every 30 seconds during runs and every minute while visible. Provider reporting may lag.
 
-The private preview installer is unsigned. Compare its SHA-256 hash with SHA256SUMS.txt before installing.
+The installer is unsigned. Compare its SHA-256 digest with SHA256SUMS.txt before installation.

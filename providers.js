@@ -133,7 +133,14 @@ function jsonBody(body) {
   if (typeof obj.summary !== "string") throw Error("Response needs a summary");
   return obj;
 }
-async function invoke(a, prompt, signal, log, getKey) {
+async function invoke(
+  a,
+  prompt,
+  signal,
+  log,
+  getKey,
+  lmBase = "http://127.0.0.1:1234/v1",
+) {
   let p = a.provider,
     m = a.model?.trim(),
     eff = a.effort;
@@ -146,13 +153,13 @@ async function invoke(a, prompt, signal, log, getKey) {
       "Gemini API",
     ].includes(p)
   ) {
-    if (!m) throw Error("Set a model ID in the inspector");
+    if (!m) throw Error("Select a model in the agent inspector");
     let key = p.endsWith("API") ? getKey(p) : "";
     if (p.endsWith("API") && !key)
       throw Error("Add your API key in Connections");
     let url = {
       Ollama: "http://127.0.0.1:11434/v1/chat/completions",
-      "LM Studio": "http://127.0.0.1:1234/v1/chat/completions",
+      "LM Studio": lmBase + "/chat/completions",
       "OpenAI API": "https://api.openai.com/v1/chat/completions",
       "Gemini API":
         "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",

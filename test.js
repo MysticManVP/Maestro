@@ -208,3 +208,75 @@ test("local totals expire at the two rolling window boundaries", () => {
     { Ollama: { five: 12, week: 24 } },
   );
 });
+
+const { listModels, lmAddress, defaultLM } = require("./connections");
+test("LM Studio accepts host and API URLs and rejects embedded credentials", () => {
+  for (let s of [
+    "127.0.0.1:1234",
+    "http://127.0.0.1:1234/v1/",
+    "http://127.0.0.1:1234/v1/chat/completions",
+    "http://127.0.0.1:1234/v1/models",
+  ])
+    assert.equal(lmAddress(s), defaultLM);
+  for (let s of [
+    "",
+    "file:///tmp/a",
+    "http://name:password@example.com",
+    "http://x/?key=abc",
+  ])
+    assert.throws(() => lmAddress(s));
+});
+test("LM Studio discovery and agent requests use the same custom server", async (t) => {
+  let calls = [];
+  const server = require("node:http").createServer((req, res) => {
+    calls.push(req.url);
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify(
+        req.method === "GET"
+          ? { data: [{ id: "tiny" }] }
+          : { choices: [{ message: { content: "hello" } }] },
+      ),
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const base = lmAddress(
+    "http://127.0.0.1:" + server.address().port + "/custom/",
+  );
+  let result = await listModels("LM Studio", base);
+  assert.equal(result.models[0].id, "tiny");
+  let reply = await require("./providers").invoke(
+    { provider: "LM Studio", model: "tiny" },
+    "test",
+    AbortSignal.timeout(3000),
+    () => {},
+    () => {},
+    base,
+  );
+  assert.equal(reply.body, "hello");
+  assert.deepEqual(calls, ["/custom/v1/models", "/custom/v1/chat/completions"]);
+});
+test("API model discovery follows provider pagination and deduplicates IDs", async () => {
+  let i = 0;
+  let r = await listModels(
+    "Anthropic API",
+    defaultLM,
+    "test",
+    async (url, options) => {
+      assert.equal(url.host, "api.anthropic.com");
+      if (i) assert.equal(url.searchParams.get("after_id"), "one");
+      return {
+        ok: true,
+        json: async () =>
+          i++
+            ? { data: [{ id: "one" }, { id: "two" }] }
+            : { data: [{ id: "one" }], has_more: true, last_id: "one" },
+      };
+    },
+  );
+  assert.deepEqual(
+    r.models.map((x) => x.id),
+    ["one", "two"],
+  );
+});

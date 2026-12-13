@@ -91,7 +91,13 @@ async function checkUpdate() {
 }
 
 const { readQuotas, rolling } = require("./quotas");
-let pendingQuota;
+const {
+  connections,
+  defaultLM,
+  lmAddress,
+  listModels,
+} = require("./connections");
+let pendingQuota, pendingProbe;
 function recentUsage() {
   const events = load("providerTotals", []);
   const recent = events.filter((e) => Date.now() - e.time < 604800000);
@@ -102,7 +108,9 @@ async function handle(method, d) {
   switch (method) {
     case "quotas": {
       if (smoke && !livePreview) return {};
-      pendingQuota ??= readQuotas().finally(() => {
+      pendingQuota ??= readQuotas((provider, windows) =>
+        send({ type: "quota", provider, windows }),
+      ).finally(() => {
         pendingQuota = null;
       });
       return await pendingQuota;
@@ -112,6 +120,7 @@ async function handle(method, d) {
     case "init":
       return {
         version: app.getVersion(),
+        lmBase: load("lmBase", defaultLM),
         config: load("config", null),
         keys: apis.filter((k) => !!load(k, "")),
         bins: detect(),
@@ -124,34 +133,48 @@ async function handle(method, d) {
       if (Object.hasOwn(links, d)) await shell.openExternal(links[d]);
       break;
     case "login":
-      if (["Codex", "Claude", "Antigravity"].includes(d) && bins[d]) {
-        spawn(bins[d], d === "Claude" ? ["auth", "login"] : ["login"], {
-          detached: true,
-          stdio: "ignore",
-          cwd: os.homedir(),
-        }).unref();
+      if (["Codex", "Claude", "Antigravity", "GitHub"].includes(d) && bins[d]) {
+        spawn(
+          bins[d],
+          d === "GitHub"
+            ? ["auth", "login", "--hostname", "github.com", "--web"]
+            : d === "Claude"
+              ? ["auth", "login"]
+              : ["login"],
+          {
+            detached: true,
+            stdio: "ignore",
+            cwd: os.homedir(),
+          },
+        )
+          .on("error", () => send({ type: "recheck" }))
+          .on("exit", () => send({ type: "recheck" }))
+          .unref();
       }
       break;
-    case "probe": {
-      detect();
-      let probe = async (id, args) => {
-        try {
-          return await exec(
-            bins[id],
-            args,
-            os.homedir(),
-            AbortSignal.timeout(15000),
-          );
-        } catch {
-          return "";
-        }
-      };
-      let [models, auth] = await Promise.all([
-        probe("Antigravity", ["models"]),
 
-        probe("Claude", ["auth", "status"]),
-      ]);
-      return { bins, models, claude: /"loggedIn":\s*true/.test(auth) };
+    case "probe": {
+      if (smoke && !livePreview) return { services: {}, lmBase: defaultLM };
+      pendingProbe ??= connections(load("lmBase", defaultLM), (k) =>
+        load(k, ""),
+      ).finally(() => {
+        pendingProbe = null;
+      });
+      return {
+        services: await pendingProbe,
+        lmBase: load("lmBase", defaultLM),
+        bins,
+      };
+    }
+    case "lmServer": {
+      if (run) throw Error("Finish the run before changing the server.");
+      const base = lmAddress(d.address);
+      const service = await listModels("LM Studio", base);
+      if (d.save) {
+        if (run) throw Error("Finish the run before changing the server.");
+        save("lmBase", base);
+      }
+      return { base, service };
     }
     case "key":
       if (apis.includes(d.name)) save(d.name, d.value.trim());
@@ -209,6 +232,7 @@ async function handle(method, d) {
       let { global, local } = project();
       run = new Run({
         ...d,
+        lmBase: load("lmBase", defaultLM),
         root,
         send(e) {
           if (
@@ -313,6 +337,7 @@ app.whenReady().then(() => {
     autoHideMenuBar: true,
     backgroundColor: "#101010",
     webPreferences: {
+      backgroundThrottling: !smoke,
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       sandbox: true,
@@ -334,7 +359,8 @@ app.whenReady().then(() => {
     }
     try {
       await new Promise((r) => setTimeout(r, 1700));
-      const js = (s) => win.webContents.executeJavaScript(s);
+      const js = (s, gesture = false) =>
+        win.webContents.executeJavaScript(s, gesture);
       if (livePreview) {
         for (
           let i = 0;
@@ -362,6 +388,17 @@ app.whenReady().then(() => {
         ))
       )
         throw Error("Missing chat");
+      if (livePreview) {
+        await js('document.querySelector("header select").showPicker()', true);
+        await wait(1100);
+        fs.writeFileSync(
+          "permissions-live.png",
+          (await win.webContents.capturePage()).toPNG(),
+        );
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+        win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+        await wait(100);
+      }
       if (
         !(await js(
           'document.querySelectorAll(".quotaPanel .track").length===6 && !document.querySelector("aside .theme")',
@@ -387,6 +424,35 @@ app.whenReady().then(() => {
         ))
       )
         throw Error("Map did not open");
+      if (!(await js('!!document.querySelector(".modelPicker select")')))
+        throw Error("Missing model selector");
+      if (livePreview) {
+        for (
+          let i = 0;
+          i < 40 &&
+          (await js('!!document.querySelector(".modelPicker .spin")'));
+          i++
+        )
+          await wait(400);
+        if (
+          !(await js(
+            'document.querySelector(".modelPicker select").options.length>1',
+          ))
+        )
+          throw Error("No Codex models");
+        await js(
+          'document.querySelector(".modelPicker select").showPicker()',
+          true,
+        );
+        await wait(1300);
+        fs.writeFileSync(
+          "models-live.png",
+          (await win.webContents.capturePage()).toPNG(),
+        );
+        win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+        win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+        await wait(150);
+      }
       if (!app.isPackaged && !livePreview)
         fs.writeFileSync(
           "map.png",
@@ -424,6 +490,57 @@ app.whenReady().then(() => {
           'document.querySelector("header h2").innerText==="' + label + '"',
         );
         if (!found) throw Error("Empty page");
+        if (label === "Connections") {
+          for (
+            let i = 0;
+            i < 45 &&
+            (await js('document.querySelector(".configureLM")?.disabled'));
+            i++
+          )
+            await wait(400);
+          if (livePreview) {
+            console.log(
+              await js(
+                'Array.from(document.querySelectorAll(".connection")).map(x=>[x.dataset.provider,x.querySelector(".connectionState").innerText])',
+              ),
+            );
+            await wait(1100);
+            fs.writeFileSync(
+              "connections-live.png",
+              (await win.webContents.capturePage()).toPNG(),
+            );
+          }
+          await js('document.querySelector(".configureLM").click()');
+          await wait(200);
+          if (!(await js('!!document.querySelector(".lmDialog[open] input")')))
+            throw Error("Missing LM Studio server dialog");
+
+          if (livePreview) {
+            await js(
+              'document.querySelector(".lmDialog .row:last-child button").click()',
+            );
+            for (let i = 0; i < 25; i++) {
+              await wait(250);
+              if (
+                !(await js(
+                  'document.querySelector(".lmDialog button").disabled',
+                ))
+              )
+                break;
+            }
+            console.log(
+              await js(
+                'document.querySelector(".lmDialog [role=status]").innerText',
+              ),
+            );
+            await wait(500);
+            fs.writeFileSync(
+              "server-live.png",
+              (await win.webContents.capturePage()).toPNG(),
+            );
+          }
+          await js('document.querySelector(".lmDialog button").click()');
+        }
         if (label === "Settings") {
           await js(
             'document.querySelector(".theme button:last-child").click()',

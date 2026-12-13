@@ -121,6 +121,7 @@ class Run {
           signal,
           (d) => this.event(a, "log", d),
           this.getKey,
+          this.lmBase,
         );
         signal.throwIfAborted();
         let cost = res.cost || ((res.tokens || 0) * (+a.price || 0)) / 1e6;

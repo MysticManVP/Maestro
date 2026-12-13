@@ -57,7 +57,7 @@ function agyWindows(raw) {
   }
   return out;
 }
-function codex(cwd, env) {
+function codex(cwd, env, catalog = false) {
   if (!bins.Codex) return {};
   return new Promise((resolve) => {
     const child = spawn(bins.Codex, ["app-server"], {
@@ -66,6 +66,15 @@ function codex(cwd, env) {
       windowsHide: true,
       stdio: ["pipe", "pipe", "ignore"],
     });
+    const models = [];
+    let account,
+      finished = false;
+    const finish = () => {
+      if (account !== undefined && finished) {
+        child.stdin.end();
+        resolve({ account, models });
+      }
+    };
     const timer = setTimeout(() => {
       child.kill();
       resolve({});
@@ -86,7 +95,32 @@ function codex(cwd, env) {
         let o = JSON.parse(s);
         if (o.id === 1) {
           send({ method: "initialized" });
-          send({ id: 2, method: "account/rateLimits/read", params: {} });
+          if (catalog) {
+            send({
+              id: 3,
+              method: "account/read",
+              params: { refreshToken: false },
+            });
+            send({ id: 4, method: "model/list", params: {} });
+          } else send({ id: 2, method: "account/rateLimits/read", params: {} });
+        }
+        if (o.id === 3) {
+          account = o.result ? !!o.result.account : null;
+          finish();
+        }
+        if (o.id === 4) {
+          for (let m of o.result?.data || [])
+            models.push({ id: m.model, label: m.displayName });
+          if (o.result?.nextCursor)
+            send({
+              id: 4,
+              method: "model/list",
+              params: { cursor: o.result.nextCursor },
+            });
+          else {
+            finished = true;
+            finish();
+          }
         }
         if (o.id === 2) {
           child.stdin.end();
@@ -97,11 +131,11 @@ function codex(cwd, env) {
     send({
       id: 1,
       method: "initialize",
-      params: { clientInfo: { name: "maestro", version: "0.1.2" } },
+      params: { clientInfo: { name: "maestro", version: "0.1.3" } },
     });
   });
 }
-async function readQuotas() {
+async function readQuotas(publish = () => {}) {
   detect();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maestro-quota-"));
   const env = { ...process.env };
@@ -127,9 +161,14 @@ async function readQuotas() {
       env,
     ).catch(() => "");
   try {
-    const [Codex, raw, agy] = await Promise.all([
-      codex(cwd, env),
-      query(
+    const result = {};
+    async function report(provider, request) {
+      const windows = await request;
+      result[provider] = windows;
+      publish(provider, windows);
+    }
+    async function readClaude() {
+      const raw = await query(
         "Claude",
         [
           "-p",
@@ -142,18 +181,24 @@ async function readQuotas() {
           "--verbose",
         ],
         "/usage",
-      ),
-      query("Antigravity", ["usage"]),
-    ]);
-    let Claude = {};
-    for (const l of raw.split("\n")) {
-      try {
-        let e = JSON.parse(l);
-        if (e.type === "result" && typeof e.result === "string")
-          Claude = claudeWindows(e.result);
-      } catch {}
+      );
+      let Claude = {};
+      for (const l of raw.split("\n")) {
+        try {
+          let e = JSON.parse(l);
+          if (e.type === "result" && typeof e.result === "string")
+            Claude = claudeWindows(e.result);
+        } catch {}
+      }
+
+      return Claude;
     }
-    return { Codex, Claude, Antigravity: agyWindows(agy) };
+    await Promise.all([
+      report("Codex", codex(cwd, env)),
+      report("Claude", readClaude()),
+      report("Antigravity", query("Antigravity", ["usage"]).then(agyWindows)),
+    ]);
+    return result;
   } finally {
     try {
       fs.rmdirSync(cwd);
@@ -171,6 +216,7 @@ function rolling(events, now = Date.now()) {
   return counts;
 }
 module.exports = {
+  codex,
   readQuotas,
   rolling,
   claudeWindows,
