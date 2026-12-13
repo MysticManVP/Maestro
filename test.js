@@ -167,3 +167,44 @@ test("antigravity structured usage", () => {
   assert.equal(v.tokens, 50);
   assert.equal(v.body, "ok");
 });
+
+const {
+  rolling,
+  claudeWindows,
+  codexWindows,
+  agyWindows,
+} = require("./quotas");
+test("five-hour and weekly usage handle reversed slots, remaining and missing data", () => {
+  assert.deepEqual(
+    codexWindows({
+      primary: { windowDurationMins: 10080, usedPercent: 17 },
+      secondary: { windowDurationMins: 300, usedPercent: 0 },
+    }),
+    { five: { used: 0, reset: "" }, week: { used: 17, reset: "" } },
+  );
+  const agy = agyWindows(
+    "Gemini Models Weekly Limit Remaining 85%\nGemini Models Five Hour Limit Remaining 100%",
+  );
+  assert.equal(agy.five.used, 0);
+  assert.equal(agy.week.used, 15);
+  assert.deepEqual(claudeWindows("Not logged in"), {});
+  const claude = claudeWindows(
+    "Current session: 12% used · resets tomorrow\nCurrent week (all models): 37% used\nCurrent week (Sonnet only): 50% used",
+  );
+  assert.equal(claude.five.reset, "tomorrow");
+  assert.equal(claude.week.used, 37);
+});
+test("local totals expire at the two rolling window boundaries", () => {
+  const now = 1e9;
+  assert.deepEqual(
+    rolling(
+      [0, 18000000, 604800000].map((age) => ({
+        provider: "Ollama",
+        tokens: 12,
+        time: now - age,
+      })),
+      now,
+    ),
+    { Ollama: { five: 12, week: 24 } },
+  );
+});

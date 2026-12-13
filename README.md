@@ -6,7 +6,7 @@ A Windows desktop workspace for a team of coding agents. Assign roles across Cod
 
 ![Maestro chat](team.png)
 
-Chat opens in black by default. Use **Agent map** in the top bar to view the team and inspect an agent. Close it with Escape, the × button or a click outside. The run and your unsent draft stay in place. You can switch to light mode from the sidebar.
+Chat opens in black by default. Use **Agent map** in the top bar to view the team and inspect an agent. Close it with Escape, the × button or a click outside. The run and your unsent draft stay in place. Switch between light and dark in **Settings → Appearance**.
 
 ![Agent map popup](map.png)
 
@@ -27,7 +27,7 @@ Start a message with `@Planner ` or another role name for a direct reply without
 - Project paths, selected text, previous summaries, verification output and enabled memory can reach selected providers. Heuristic filtering cannot guarantee secret removal. Avoid projects containing sensitive data. Native tool accounts control their own charges. API keys, settings, saved memory and the last ten checkpoint batches use Electron safeStorage and local SQLite.
 - Session context is bounded and uses ranked files, task summaries and diffs. There is no shared provider cache. The first version supports small text edits and additions. It skips hidden, sensitive, linked, binary and large files. It does not support file deletion proposals. Scope the request narrowly. Large diffs block completion. Tests can have side effects outside the checkpoint.
 - Workers draft in parallel. Maestro combines their changes, checks for external modifications and writes centrally. A manager can request a shared isolated worktree for a clean Git checkout. Review ambiguous merges and keep separate backups.
-- Token and dollar thresholds use available reports between calls. They are approximate and can be exceeded. Antigravity can report quota through Refresh. API rates are user-entered estimates. Stop all ends managed local work, but cannot recall requests already processed remotely.
+- Token and dollar thresholds use available reports between calls. They are approximate and can be exceeded. The sidebar displays five-hour and weekly percentages used from Codex account limits, Claude Code /usage and Antigravity usage. Hover over the bars for reset times. Quotas refresh on launch, every ten minutes, after runs subject to a one-minute cooldown and on manual refresh. Missing readings show a dash. Click **All providers** to expand API and local connections. These use rolling reported token counts in Maestro, with optional personal targets under **Usage**. Only provider, token count and timestamp are kept for the rolling counters, encrypted locally and pruned on the next read after seven days. API rates are user-entered estimates. Stop all ends managed local work, but cannot recall requests already processed remotely.
 - The update button checks the latest GitHub release and verifies its SHA-256 asset digest through authenticated GitHub CLI. This does not provide publisher signing. A clean-machine installation, updates, every provider option and a comprehensive security review remain to be verified.
 
 ## Development

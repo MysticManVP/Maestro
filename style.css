@@ -679,3 +679,143 @@ summary {
     transition: none !important;
   }
 }
+
+aside {
+  padding: 14px 12px 10px;
+  scrollbar-width: thin;
+}
+.brand {
+  padding-bottom: 16px;
+}
+.nav {
+  padding: 8px 12px;
+  margin: 0;
+}
+aside h6 {
+  margin: 17px 12px 6px;
+}
+.quotaPanel {
+  border-top: 1px solid var(--line);
+  margin: 15px 0 4px;
+  padding-top: 6px;
+}
+.quotaPanel h6 {
+  margin: 0 11px;
+}
+.quotaPanel button {
+  background: transparent;
+  border: none;
+  padding: 5px 10px;
+}
+.quotaPanel .row svg,
+.showAll svg {
+  width: 14px;
+  height: 14px;
+}
+.quotaItem {
+  display: block;
+  text-align: left;
+  width: 100%;
+  margin-bottom: 3px;
+}
+.quotaItem strong {
+  font-size: 12px;
+  font-weight: 560;
+}
+.meters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 13px;
+  margin-top: 4px;
+  flex: 1;
+}
+.meter span {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--sub);
+  display: flex;
+  justify-content: space-between;
+  gap: 3px;
+}
+.meter b {
+  font-weight: 500;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.track {
+  height: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 15%, transparent);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.track.unknown {
+  background: repeating-linear-gradient(
+    120deg,
+    var(--line) 0 3px,
+    transparent 3px 5px
+  );
+}
+.track i {
+  display: block;
+  height: 100%;
+  background: #4e917a;
+  border-radius: 4px;
+}
+.dark .track i {
+  background: #91d6b6;
+}
+.showAll {
+  color: var(--sub);
+  font-size: 12px;
+  width: 100%;
+  justify-content: space-between;
+}
+.limitRow {
+  gap: 24px;
+}
+.limitRow strong {
+  min-width: 116px;
+}
+.limitRow label {
+  margin: 0;
+  width: 120px;
+}
+.limitRow .meter span {
+  font-size: 13px;
+}
+.limitRow .track {
+  height: 6px;
+}
+.theme {
+  max-width: 320px;
+  margin-bottom: 36px;
+}
+.spin {
+  animation: rotate 1.6s linear infinite;
+}
+@keyframes rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-height: 850px) {
+  aside {
+    padding-top: 9px;
+  }
+  aside h6 {
+    margin: 10px 10px 4px;
+  }
+  .nav {
+    padding: 6px 10px;
+  }
+  .brand {
+    padding-bottom: 10px;
+  }
+  .quotaPanel {
+    margin-top: 9px;
+  }
+  .quotaPanel button {
+    padding: 4px 8px;
+  }
+}

@@ -273,7 +273,87 @@ function AgentMap({ close, children }) {
     </dialog>
   );
 }
+
+function UsageMeters({ name, quotas, totals, limits }) {
+  const local = providers.indexOf(name) >= 3;
+  return (
+    <div className="meters">
+      {["five", "week"].map((key, i) => {
+        let value = quotas[name]?.[key],
+          used = value?.used,
+          limit = limits[name]?.[key],
+          tokens = totals[name]?.[key] || 0;
+        if (local && limit > 0) used = (100 * tokens) / limit;
+        let label = i ? "Week" : "5h";
+        let display =
+          used != null
+            ? Math.round(used) + "%"
+            : local
+              ? Intl.NumberFormat("en", { notation: "compact" }).format(
+                  tokens,
+                ) + " tok"
+              : "—";
+        let title = local
+          ? tokens.toLocaleString() +
+            " tokens in Maestro" +
+            (limit
+              ? " of " + limit.toLocaleString()
+              : " · Set a target in Usage")
+          : value
+            ? "Used " +
+              display +
+              (value.reset ? " · Resets " + value.reset : "")
+            : "Unavailable · Check Connections";
+        return (
+          <div className="meter" key={key} title={title}>
+            <span>
+              {label}
+              <b>{display}</b>
+            </span>
+            <div
+              className={"track " + (used == null ? "unknown" : "")}
+              aria-label={name + " " + label + " " + title}
+            >
+              <i
+                style={{
+                  width: Math.min(100, used || 0) + "%",
+                  background:
+                    used >= 90 ? "#ef855c" : used >= 75 ? "#d6ac59" : undefined,
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 function App() {
+  const [quotas, setQuotas] = state<any>({}),
+    [totals, setTotals] = state<any>({}),
+    [loadingLimits, setLoadingLimits] = state(false),
+    [moreProviders, more] = state(false),
+    [lastRead, setLastRead] = state("");
+  const lastSync = useRef(0);
+  const syncUsage = async (force = false) => {
+    const counts = await call("totals");
+    if (counts) setTotals(counts);
+    if (!force && Date.now() - lastSync.current < 60000) return;
+    lastSync.current = Date.now();
+    setLoadingLimits(true);
+    const report = await call("quotas");
+    if (report) {
+      setQuotas(report);
+      setLastRead(new Date().toLocaleTimeString());
+    }
+    setLoadingLimits(false);
+  };
+  useEffect(() => {
+    syncUsage();
+    const timer = setInterval(() => syncUsage(), 600000);
+    return () => clearInterval(timer);
+  }, []);
+
   const [mapOpen, showMap] = state(false);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -355,6 +435,7 @@ function App() {
       let { type, id, text } = e;
       if (type === "update") return U(text);
       if (type === "done") {
+        syncUsage();
         B(false);
         Q([]);
         K((old) =>
@@ -453,6 +534,7 @@ function App() {
     });
   }
   async function probe() {
+    syncUsage(true);
     Z(true);
     let v = await call("probe");
     if (v) I((o) => ({ ...o, ...v }));
@@ -577,11 +659,53 @@ function App() {
             </button>
           </div>
         ))}
+
+        <div className="quotaPanel">
+          <div className="row">
+            <h6>Usage</h6>
+            <div className="spacer" />
+            <button
+              title={
+                lastRead
+                  ? "Refresh · Last checked " + lastRead
+                  : "Refresh usage"
+              }
+              disabled={loadingLimits}
+              aria-label="Refresh usage"
+              onClick={() => syncUsage(true)}
+            >
+              <RefreshCw className={loadingLimits ? "spin" : ""} />
+            </button>
+          </div>
+          {providers
+            .filter(
+              (name, i) =>
+                i < 3 ||
+                moreProviders ||
+                team.some((t) => t.provider === name) ||
+                info.keys.includes(name) ||
+                totals[name],
+            )
+            .map((name) => (
+              <button
+                key={name}
+                className="quotaItem"
+                onClick={() => P("Usage")}
+              >
+                <strong>{name}</strong>
+                <UsageMeters
+                  {...{ name, quotas, totals, limits: cfg.limits || {} }}
+                />
+              </button>
+            ))}
+          <button className="showAll" onClick={() => more(!moreProviders)}>
+            {moreProviders ? "Show less" : "All providers"}{" "}
+            <ChevronDown
+              style={{ transform: moreProviders ? "rotate(180deg)" : "" }}
+            />
+          </button>
+        </div>
         <div className="spacer" />
-        <button className="nav" onClick={() => setting({ dark: !s.dark })}>
-          {s.dark ? <Sun /> : <Moon />}
-          {s.dark ? "Light" : "Dark"} mode
-        </button>
         <button className="nav" disabled={busy} onClick={reset}>
           <RotateCcw />
           New session
@@ -860,14 +984,72 @@ function App() {
                         : "—"}{" "}
                     </div>
                   ))}
-                  <button onClick={probe} disabled={probing}>
+
+                  <h2>Provider usage</h2>
+                  <p>
+                    Subscription bars show the percentage used. Hover over a bar
+                    for its reset time. A dash means the provider did not return
+                    a reading.
+                  </p>
+                  <button
+                    disabled={loadingLimits}
+                    onClick={() => syncUsage(true)}
+                  >
                     <RefreshCw />
-                    Refresh provider quotas
+                    Refresh {lastRead && " · " + lastRead}
                   </button>
-                  <pre>
-                    {info.quota ||
-                      "Quota unavailable until reported by Antigravity. Other subscription balances are unavailable."}
-                  </pre>
+                  {providers.map((name, i) => (
+                    <div key={name}>
+                      {i === 3 && (
+                        <>
+                          <h2>API and local usage</h2>
+                          <p>
+                            These bars count reported tokens in Maestro over the
+                            last five hours and seven days. Enter optional token
+                            targets to show percentages. Targets do not limit
+                            spending or execution.
+                          </p>
+                        </>
+                      )}
+                      <div className="box row limitRow">
+                        <strong>{name}</strong>
+                        <UsageMeters
+                          {...{
+                            name,
+                            quotas,
+                            totals,
+                            limits: cfg.limits || {},
+                          }}
+                        />
+                        {i >= 3 &&
+                          ["five", "week"].map((key, j) => (
+                            <label key={key}>
+                              {j ? "Weekly" : "5h"} target
+                              <input
+                                type="number"
+                                placeholder="Optional"
+                                min={0}
+                                value={cfg.limits?.[name]?.[key] || ""}
+                                onChange={(e) =>
+                                  update({
+                                    limits: {
+                                      ...cfg.limits,
+                                      [name]: {
+                                        ...cfg.limits?.[name],
+                                        [key]: Math.max(
+                                          0,
+                                          Math.floor(+e.target.value),
+                                        ),
+                                      },
+                                    },
+                                  })
+                                }
+                              />
+                            </label>
+                          ))}
+                      </div>
+                    </div>
+                  ))}
                 </>
               )}
               {(page === "Memory" || skill) && (
@@ -1147,7 +1329,21 @@ function App() {
               )}
               {page === "Settings" && (
                 <>
-                  <h1>Run controls</h1>
+                  <h1>Appearance</h1>
+                  <div className="tabs theme">
+                    {[true, false].map((dark) => (
+                      <button
+                        key={String(dark)}
+                        aria-pressed={s.dark === dark}
+                        className={s.dark === dark ? "active" : ""}
+                        onClick={() => setting({ dark })}
+                      >
+                        {dark ? <Moon /> : <Sun />}
+                        {dark ? "Dark" : "Light"}
+                      </button>
+                    ))}
+                  </div>
+                  <h2>Run controls</h2>
                   <p>
                     Planning only produces a plan. Manual prompts for every
                     model request and edit batch. Supervised asks before writes

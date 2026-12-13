@@ -29,6 +29,8 @@ if (smoke)
     "userData",
     fs.mkdtempSync(path.join(os.tmpdir(), "MaestroTest-")),
   );
+const livePreview =
+  smoke && !app.isPackaged && process.env.MAESTRO_LIVE_TEST === "1";
 const save = (key, value) =>
   db
     .prepare("insert or replace into data values (?,?)")
@@ -87,8 +89,26 @@ async function checkUpdate() {
     }
   } catch {}
 }
+
+const { readQuotas, rolling } = require("./quotas");
+let pendingQuota;
+function recentUsage() {
+  const events = load("providerTotals", []);
+  const recent = events.filter((e) => Date.now() - e.time < 604800000);
+  if (recent.length !== events.length) save("providerTotals", recent);
+  return recent;
+}
 async function handle(method, d) {
   switch (method) {
+    case "quotas": {
+      if (smoke && !livePreview) return {};
+      pendingQuota ??= readQuotas().finally(() => {
+        pendingQuota = null;
+      });
+      return await pendingQuota;
+    }
+    case "totals":
+      return rolling(recentUsage());
     case "init":
       return {
         version: app.getVersion(),
@@ -126,12 +146,12 @@ async function handle(method, d) {
           return "";
         }
       };
-      let [models, quota, auth] = await Promise.all([
+      let [models, auth] = await Promise.all([
         probe("Antigravity", ["models"]),
-        probe("Antigravity", ["usage"]),
+
         probe("Claude", ["auth", "status"]),
       ]);
-      return { bins, models, quota, claude: /"loggedIn":\s*true/.test(auth) };
+      return { bins, models, claude: /"loggedIn":\s*true/.test(auth) };
     }
     case "key":
       if (apis.includes(d.name)) save(d.name, d.value.trim());
@@ -190,7 +210,22 @@ async function handle(method, d) {
       run = new Run({
         ...d,
         root,
-        send,
+        send(e) {
+          if (
+            e.type === "usage" &&
+            e.tokens > 0 &&
+            !["Codex", "Claude", "Antigravity"].includes(e.provider)
+          ) {
+            const values = recentUsage();
+            values.push({
+              time: Date.now(),
+              provider: e.provider,
+              tokens: e.tokens,
+            });
+            save("providerTotals", values);
+          }
+          send(e);
+        },
         memory: [...global, ...local]
           .filter((x) => x.enabled)
           .map((x) => x.text),
@@ -300,9 +335,23 @@ app.whenReady().then(() => {
     try {
       await new Promise((r) => setTimeout(r, 1700));
       const js = (s) => win.webContents.executeJavaScript(s);
+      if (livePreview) {
+        for (
+          let i = 0;
+          i < 45 && (await js('!!document.querySelector(".quotaPanel .spin")'));
+          i++
+        )
+          await new Promise((r) => setTimeout(r, 500));
+        if (
+          !(await js(
+            'document.querySelectorAll(".quotaPanel .track:not(.unknown)").length === 6',
+          ))
+        )
+          throw Error("Expected six live quota readings");
+      }
       if (!app.isPackaged)
         fs.writeFileSync(
-          "preview.png",
+          livePreview ? "preview-live.png" : "preview.png",
           (await win.webContents.capturePage()).toPNG(),
         );
 
@@ -313,6 +362,21 @@ app.whenReady().then(() => {
         ))
       )
         throw Error("Missing chat");
+      if (
+        !(await js(
+          'document.querySelectorAll(".quotaPanel .track").length===6 && !document.querySelector("aside .theme")',
+        ))
+      )
+        throw Error("Missing usage bars");
+      await js('document.querySelector(".showAll").click()');
+      await wait(100);
+      if (
+        !(await js(
+          'document.querySelectorAll(".quotaPanel .track").length===16',
+        ))
+      )
+        throw Error("Provider expansion failed");
+      await js('document.querySelector(".showAll").click()');
       await js('document.querySelector(".suggestions button").click()');
       await wait(100);
       await js('document.querySelector(".mapTrigger").click()');
@@ -323,7 +387,7 @@ app.whenReady().then(() => {
         ))
       )
         throw Error("Map did not open");
-      if (!app.isPackaged)
+      if (!app.isPackaged && !livePreview)
         fs.writeFileSync(
           "map.png",
           (await win.webContents.capturePage()).toPNG(),
@@ -360,6 +424,15 @@ app.whenReady().then(() => {
           'document.querySelector("header h2").innerText==="' + label + '"',
         );
         if (!found) throw Error("Empty page");
+        if (label === "Settings") {
+          await js(
+            'document.querySelector(".theme button:last-child").click()',
+          );
+          await wait(100);
+          if (await js('!!document.querySelector(".dark")'))
+            throw Error("Light theme failed");
+          await js('document.querySelector(".theme button").click()');
+        }
         await new Promise((r) => setTimeout(r, 150));
       }
       app.exit(0);

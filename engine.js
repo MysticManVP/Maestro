@@ -126,7 +126,11 @@ class Run {
         let cost = res.cost || ((res.tokens || 0) * (+a.price || 0)) / 1e6;
         this.tokens += res.tokens || 0;
         this.cost += cost;
-        this.event(a, "usage", "", { tokens: res.tokens || 0, cost });
+        this.event(a, "usage", "", {
+          provider: a.provider,
+          tokens: res.tokens || 0,
+          cost,
+        });
         let result = jsonBody(res.body);
         if (!result || typeof result.summary !== "string")
           throw Error("Missing summary");

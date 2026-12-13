@@ -1,7 +1,8 @@
-Maestro 0.1.1 opens in a black, chat-first workspace. Light mode is still available in the sidebar.
+Maestro 0.1.2 adds five-hour and weekly usage bars below Settings in the chat-first Windows app.
 
-- Use **Agent map** in the top bar for the live graph, model controls, logs and diffs.
-- Close with Escape, the × button or a click outside. The draft stays in the composer.
-- Use Mention to address an agent directly. The composer stays below the conversation once you start chatting.
+- See subscription percentages used for Codex, Claude Code and Antigravity. Hover to see reset times or click the refresh icon.
+- Expand All providers for API and local token totals. Set optional display targets in Usage.
+- Switch themes in Settings → Appearance.
+- Open Agent map to inspect your live team and close it with Escape.
 
-This private preview is unsigned. Compare the Windows x64 installer with SHA256SUMS.txt before installation.
+The private preview installer is unsigned. Compare its SHA-256 hash with SHA256SUMS.txt before installing.

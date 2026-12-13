@@ -1,6 +1,6 @@
 {
   "name": "maestro-desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A Windows workspace for AI coding teams",
   "main": "out/main.js",
   "scripts": {
