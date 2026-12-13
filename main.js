@@ -276,7 +276,7 @@ app.whenReady().then(() => {
     minHeight: 750,
     show: !smoke,
     autoHideMenuBar: true,
-    backgroundColor: "#f8f9fc",
+    backgroundColor: "#101010",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -305,7 +305,40 @@ app.whenReady().then(() => {
           "preview.png",
           (await win.webContents.capturePage()).toPNG(),
         );
-      console.log(await js("document.body.innerText.slice(0,400)"));
+
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      if (
+        !(await js(
+          '!!document.querySelector(".dark .chat textarea") && !document.querySelector(".canvas")',
+        ))
+      )
+        throw Error("Missing chat");
+      await js('document.querySelector(".suggestions button").click()');
+      await wait(100);
+      await js('document.querySelector(".mapTrigger").click()');
+      await wait(600);
+      if (
+        !(await js(
+          'document.querySelectorAll("dialog[open] .node").length===6 && document.querySelector(".node").getBoundingClientRect().width > 130',
+        ))
+      )
+        throw Error("Map did not open");
+      if (!app.isPackaged)
+        fs.writeFileSync(
+          "map.png",
+          (await win.webContents.capturePage()).toPNG(),
+        );
+      await js('document.querySelector(".closeMap").click()');
+      await wait(120);
+      if (await js('!!document.querySelector("dialog")'))
+        throw Error("Map did not close");
+      if (
+        !(await js(
+          'document.querySelector(".compose textarea").value.startsWith("@Planner")',
+        ))
+      )
+        throw Error("Draft lost on close");
+
       for (let label of [
         "Board",
         "Usage",
@@ -315,7 +348,7 @@ app.whenReady().then(() => {
         "Presets",
         "Connections",
         "Settings",
-        "Team",
+        "Chat",
       ]) {
         await js(
           'Array.from(document.querySelectorAll("button.nav")).find(b=>b.innerText.trim().startsWith("' +

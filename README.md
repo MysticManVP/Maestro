@@ -4,13 +4,17 @@ A Windows desktop workspace for a team of coding agents. Assign roles across Cod
 
 [Download the Windows x64 installer](https://github.com/vijaypenmetsa2/Maestro/releases/latest) · [Implementation plan](Maestro-Plan.md)
 
-![Maestro team map](team.png)
+![Maestro chat](team.png)
+
+Chat opens in black by default. Use **Agent map** in the top bar to view the team and inspect an agent. Close it with Escape, the × button or a click outside. The run and your unsent draft stay in place. You can switch to light mode from the sidebar.
+
+![Agent map popup](map.png)
 
 ## Start a session
 
 1. Run Maestro-Windows-x64.exe. This private preview is unsigned. Check the SHA-256 digest on the release before installing.
 2. In **Connections**, install any missing tools and sign in with the provider's own CLI. Refresh tools after installation. Windows may require restarting Maestro to see PATH changes. GitHub CLI signed in to the repository is needed for the in-app update button.
-3. Open a trusted project. Choose a provider and reasoning effort on each node. Leave the CLI model blank for the provider default. Effort support varies by model. For a local server, use the model ID served by Ollama on port 11434 or LM Studio on 1234. Direct API connections require a separate key and model ID.
+3. Open a trusted project. Open **Agent map** and choose a provider and reasoning effort on each node. Leave the CLI model blank for the provider default. Effort support varies by model. For a local server, use the model ID served by Ollama on port 11434 or LM Studio on 1234. Direct API connections require a separate key and model ID.
 4. Try **Planning** first. For edits, select **Supervised**, describe one small change and choose the verification command. Install the project's own runtime and dependencies first. Selecting npm test also runs existing lint and build scripts. The manager assigns work to connected workers. Add an agent and customize its role for specialized work.
 5. Inspect context, proposed diffs, tests and the reviewer decision. Use **Checkpoints** to undo the newest batch if needed. Rejected or failed work may remain on disk. A failed isolated run may retain a worktree whose path is in the manager logs.
 6. Use **New session** to discard chat and metrics. Save useful lessons as project memory or global preferences. Skills are reusable text instructions. Team presets include roles and permissions.

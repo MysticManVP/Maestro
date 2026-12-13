@@ -69,7 +69,7 @@ const providers = [
   "Gemini API",
 ];
 const views = {
-  Team: Workflow,
+  Chat: MessageCircle,
   Board: Columns3,
   Usage: ChartNoAxesCombined,
   Memory: Brain,
@@ -122,7 +122,8 @@ const defaults = {
     tokens: 0,
     dollars: 0,
     retries: 2,
-    dark: false,
+    dark: true,
+    chatTheme: true,
   },
   presets: [],
 };
@@ -240,7 +241,42 @@ function Graph({ team, edges, selected, select, stats, update, flow, busy }) {
     </ReactFlow>
   );
 }
+function AgentMap({ close, children }) {
+  const [visible, setVisible] = state(false);
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    // React Flow needs the open dialog's size for its initial fit.
+    setVisible(true);
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="mapDialog"
+      aria-label="Agent map"
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <button
+        className="closeMap"
+        aria-label="Close agent map"
+        title="Close (Esc)"
+        onClick={close}
+      >
+        <X />
+      </button>
+      {visible && children}
+    </dialog>
+  );
+}
 function App() {
+  const [mapOpen, showMap] = state(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+
   const [fallback, setFallback] = state({
     provider: "Codex",
     model: "",
@@ -256,7 +292,7 @@ function App() {
     }),
     [cfg, C] = state<any>(defaults),
     [ready, R] = state(false),
-    [page, P] = state("Team"),
+    [page, P] = state("Chat"),
     [sel, S] = state("0"),
     [tab, T] = state("Setup"),
     [busy, B] = state(false),
@@ -307,7 +343,11 @@ function App() {
     call("init").then((v) => {
       if (v) {
         I(v);
-        if (v.config) C(v.config);
+        if (v.config) {
+          if (!v.config.settings.chatTheme)
+            Object.assign(v.config.settings, { dark: true, chatTheme: true });
+          C(v.config);
+        }
         R(true);
       }
     });
@@ -389,13 +429,15 @@ function App() {
   }, [cfg, ready]);
   useEffect(() => {
     if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [chat]);
+  }, [chat, page]);
   const folder = async () => {
     let r = await call("folder");
     if (r) {
       I((o) => ({ ...o, ...r }));
       J(r.tests[0] || "");
       reset();
+      if (!info.root) M(msg);
+      return true;
     }
   };
   function reset() {
@@ -416,9 +458,9 @@ function App() {
     if (v) I((o) => ({ ...o, ...v }));
     Z(false);
   }
-  function send() {
+  async function send() {
     if (!msg.trim()) return;
-    if (!info.root) return folder();
+    if (!info.root && !(await folder())) return;
     if (!busy) {
       L("Start");
       return;
@@ -435,7 +477,7 @@ function App() {
     L("");
     B(true);
     K({});
-    P("Team");
+    P("Chat");
     addChat({ text: msg, from: "You" });
     call("run", {
       goal: msg,
@@ -532,7 +574,6 @@ function App() {
             >
               <Icon />
               {name}
-              {!i && <small>{team.length}</small>}
             </button>
           </div>
         ))}
@@ -554,6 +595,10 @@ function App() {
             {busy ? "Running" : "Standby"}
           </span>
           <div className="spacer" />
+          <button className="mapTrigger" onClick={() => showMap(true)}>
+            <Network />
+            Agent map <small>{team.length}</small>
+          </button>
           {version && (
             <button
               className="primary"
@@ -573,14 +618,16 @@ function App() {
               <option key={m}>{m}</option>
             ))}
           </select>
-          <button
-            className="stop"
-            disabled={!busy}
-            onClick={() => call("stop")}
-          >
-            <Square size={13} fill="currentColor" />
-            Stop all
-          </button>
+          {busy && (
+            <button
+              className="stop"
+              disabled={!busy}
+              onClick={() => call("stop")}
+            >
+              <Square size={13} fill="currentColor" />
+              Stop all
+            </button>
+          )}
         </header>
         {err && (
           <button className="error" onClick={() => E("")}>
@@ -588,91 +635,112 @@ function App() {
             <X />
           </button>
         )}
-        {page === "Team" ? (
-          <section className="team">
-            <div className="middle">
-              <div className="canvas">
-                <div className="tools">
-                  <span>
-                    <Network /> Team map
-                  </span>
-                  <button disabled={busy} onClick={add}>
-                    <Plus />
-                    Add agent
-                  </button>
-                </div>
-                {ready && (
-                  <Graph
-                    key={revision}
-                    {...{
-                      team,
-                      edges: routeEdges,
-                      selected: a.id,
-                      select: S,
-                      stats,
-                      update,
-                      flow,
-                      busy,
-                    }}
-                  />
-                )}
-              </div>
-              <div className="chat">
-                <div className="row">
-                  <strong>Team chat</strong>
-                  <div className="spacer" />
-                  <small>{total.toLocaleString()} reported tokens</small>
-                </div>
-                <div className="feed" ref={feed}>
-                  {!chat.length ? (
-                    <p>
-                      {info.root
-                        ? "Describe your goal. Maestro will show what gets shared before starting."
-                        : "Open a project to get started. Configure agents here or visit Connections to sign in."}
-                    </p>
-                  ) : (
-                    chat.map((m, i) => (
-                      <div className="entry" key={i}>
-                        <strong>
-                          {m.from ||
-                            team.find((x) => x.id === m.id)?.role ||
-                            "Maestro"}
-                        </strong>{" "}
-                        {m.text}
-                        {typeof m.lesson === "string" && (
-                          <button
-                            onClick={() => {
-                              G(false);
-                              N(m.lesson);
-                              P("Memory");
-                            }}
-                          >
-                            Save lesson
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-                <div className="compose">
-                  <textarea
-                    rows={2}
-                    value={msg}
-                    onChange={(e) => M(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        send();
-                      }
-                    }}
-                    placeholder={
-                      busy
-                        ? "Send guidance for the next step…"
-                        : "Message the team or @mention an agent…"
+        {page === "Chat" ? (
+          <section className={"chat " + (!chat.length ? "empty" : "")}>
+            {chat.length ? (
+              <div className="feed" ref={feed}>
+                {chat.map((m, i) => (
+                  <div
+                    className={
+                      "entry " +
+                      (m.from === "You" ? "mine" : m.error ? "failed" : "")
                     }
-                  />
+                    key={i}
+                  >
+                    {m.from !== "You" && (
+                      <strong>
+                        {m.from ||
+                          team.find((x) => x.id === m.id)?.role ||
+                          "Maestro"}
+                      </strong>
+                    )}
+                    {m.text}
+                    {typeof m.lesson === "string" && (
+                      <button
+                        onClick={() => {
+                          G(false);
+                          N(m.lesson);
+                          P("Memory");
+                        }}
+                      >
+                        Save lesson
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="welcome">
+                <h1>What should we work on?</h1>
+              </div>
+            )}
+            <div className="composerWrap">
+              <div className="compose">
+                <textarea
+                  aria-label="Message the team"
+                  ref={input}
+                  autoFocus
+                  rows={2}
+                  value={msg}
+                  onChange={(e) => M(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      !e.nativeEvent.isComposing &&
+                      e.key === "Enter" &&
+                      !e.shiftKey
+                    ) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                  placeholder={
+                    busy
+                      ? "Send guidance for the next step…"
+                      : "Message the team or @mention an agent…"
+                  }
+                />
+                <div className="composeActions">
+                  <button
+                    className="choose"
+                    disabled={busy}
+                    onClick={folder}
+                    title={info.root || "Open project"}
+                  >
+                    <FolderOpen />
+                    <span className="grow">
+                      {info.root?.split("\\").pop() || "Open project"}
+                    </span>
+                    <ChevronDown />
+                  </button>
+                  <label className="mention">
+                    <Users /> Mention
+                    <select
+                      aria-label="Mention an agent"
+                      value=""
+                      onChange={(e) => {
+                        M(
+                          "@" +
+                            e.target.value +
+                            " " +
+                            msg.replace(/^@[^ ]+ /, ""),
+                        );
+                        input.current?.focus();
+                      }}
+                    >
+                      <option value="" disabled>
+                        Message an agent
+                      </option>
+                      {team.map((t) => (
+                        <option key={t.id}>{t.role}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="spacer" />
+                  {!!total && <small>{total.toLocaleString()} tokens</small>}
                   <button
                     className="primary"
+                    title="Send message"
+                    aria-label="Send message"
                     onClick={send}
                     disabled={!msg.trim()}
                   >
@@ -680,185 +748,38 @@ function App() {
                   </button>
                 </div>
               </div>
-            </div>
-            <div className="inspector">
-              <h6>Agent inspector</h6>
-              <div className="row">
-                <Avatar i={team.indexOf(a)} />
-                <select value={a.id} onChange={(e) => S(e.target.value)}>
-                  {team.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.role}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="tabs">
-                {["Setup", "Chat", "Logs", "Diff"].map((x) => (
-                  <button
-                    key={x}
-                    className={tab === x ? "active" : ""}
-                    onClick={() => T(x)}
-                  >
-                    {x}
-                  </button>
-                ))}
-              </div>
-              {tab === "Setup" ? (
-                <>
-                  <label>
-                    Role
-                    <input
-                      disabled={busy || team.indexOf(a) < 3}
-                      value={a.role}
-                      onChange={(e) => edit({ role: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Provider
-                    <select
-                      value={a.provider}
-                      onChange={(e) =>
-                        edit({
-                          provider: e.target.value,
-                          model: "",
-                          effort: "",
-                          price: 0,
-                        })
-                      }
-                    >
-                      {providers.map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Model ID
-                    <input
-                      list="models"
-                      placeholder={
-                        providers.indexOf(a.provider) < 3
-                          ? "Provider default"
-                          : "Required"
-                      }
-                      value={a.model}
-                      onChange={(e) => edit({ model: e.target.value })}
-                    />
-                  </label>
-                  <datalist id="models">
-                    {a.provider === "Antigravity" &&
-                      info.models
-                        ?.trim()
-                        .split("\n")
-                        .map((x) => (
-                          <option key={x} value={x.split("\t")[0]} />
-                        ))}
-                  </datalist>
-                  <label>
-                    Reasoning effort
-                    <select
-                      disabled={
-                        ![
-                          "Codex",
-                          "Claude",
-                          "Antigravity",
-                          "OpenAI API",
-                        ].includes(a.provider)
-                      }
-                      value={a.effort}
-                      onChange={(e) => edit({ effort: e.target.value })}
-                    >
-                      <option value="">Provider default</option>
-                      {[
-                        "low",
-                        "medium",
-                        "high",
-                        "xhigh",
-                        ...(["Claude", "Antigravity"].includes(a.provider)
-                          ? ["max"]
-                          : []),
-                      ].map((x) => (
-                        <option value={x} key={x}>
-                          {x}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {a.provider.endsWith("API") && (
-                    <label>
-                      Estimated USD per million tokens
-                      <input
-                        type="number"
-                        min={0}
-                        value={a.price || 0}
-                        onChange={(e) =>
-                          edit({ price: Math.max(0, +e.target.value) })
-                        }
-                      />
-                    </label>
-                  )}
-                  {busy && (
+              {!chat.length ? (
+                <div className="suggestions">
+                  {[
+                    [ClipboardList, "Plan a feature", "@Planner Help me plan "],
+                    [Code2, "Fix a bug", "Help me investigate and fix "],
+                    [ShieldCheck, "Add tests", "Add tests for "],
+                  ].map(([Icon, label, prompt]: any) => (
                     <button
-                      className="primary"
-                      onClick={() => call("switch", a)}
-                    >
-                      Apply switch now
-                    </button>
-                  )}
-                  <label>
-                    Permissions
-                    <select
-                      disabled={busy}
-                      value={a.mode}
-                      onChange={(e) => edit({ mode: e.target.value })}
-                    >
-                      <option value="">Inherit · {s.mode}</option>
-                      {modes.map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Role instructions
-                    <textarea
-                      rows={3}
-                      disabled={busy}
-                      value={a.instructions}
-                      placeholder="Define responsibilities…"
-                      onChange={(e) => edit({ instructions: e.target.value })}
-                    />
-                  </label>
-                  <div className="line" />
-                  <small>
-                    {st.status || "Idle"} · {st.tokens || 0} tokens reported
-                  </small>
-                  <p>
-                    {st.task ||
-                      "Drag between node handles to connect agents. Double-click a connection to remove it."}
-                  </p>
-                  {team.indexOf(a) >= 3 && team.length > 4 && (
-                    <button
-                      disabled={busy}
+                      key={label}
                       onClick={() => {
-                        update({
-                          team: team.filter((x) => x !== a),
-                          edges: edges.filter(
-                            (e) => e.source !== a.id && e.target !== a.id,
-                          ),
-                        });
-                        S("0");
+                        M(prompt);
+                        input.current?.focus();
                       }}
                     >
-                      <Trash2 />
-                      Remove agent
+                      <Icon />
+                      {label}
                     </button>
-                  )}
-                </>
+                  ))}
+                </div>
               ) : (
-                <pre>
-                  {st[{ Chat: "message", Logs: "log", Diff: "diff" }[tab]] ||
-                    "No activity yet."}
-                </pre>
+                <div className="runState">
+                  {busy
+                    ? team
+                        .filter(
+                          (t) =>
+                            stats[t.id]?.status === "Working" ||
+                            stats[t.id]?.status === "Testing",
+                        )
+                        .map((t) => t.role + " · " + stats[t.id].status)
+                        .join("   ") || "Coordinating…"
+                    : "Shift + Enter for a new line"}
+                </div>
               )}
             </div>
           </section>
@@ -888,8 +809,9 @@ function App() {
                                 key={t.key}
                                 onClick={() => {
                                   S(t.id);
-                                  P("Team");
+                                  P("Chat");
                                   T("Chat");
+                                  showMap(true);
                                 }}
                               >
                                 {t.text}
@@ -1116,12 +1038,16 @@ function App() {
                           onClick={() => {
                             update({
                               team: x.team,
-                              settings: x.settings,
+                              settings: {
+                                ...x.settings,
+                                dark: s.dark,
+                                chatTheme: true,
+                              },
                               edges: x.edges,
                             });
                             S("0");
                             Y(revision + 1);
-                            P("Team");
+                            P("Chat");
                           }}
                         >
                           Load
@@ -1147,8 +1073,8 @@ function App() {
                   <h1>Connect your tools</h1>
                   <p>
                     1. Install the tools you need. 2. Sign in through each
-                    official CLI. 3. Refresh and choose a model in Team. CLI
-                    accounts use their own billing settings.
+                    official CLI. 3. Refresh and choose a model in Agent map.
+                    CLI accounts use their own billing settings.
                   </p>
                   <button disabled={probing} onClick={probe}>
                     <RefreshCw />
@@ -1276,6 +1202,224 @@ function App() {
           </section>
         )}
       </main>
+      {mapOpen && !q && !modal && (
+        <AgentMap close={() => showMap(false)}>
+          <div className="team">
+            <div className="canvas">
+              <div className="tools">
+                <span>
+                  <Network /> Agent map
+                </span>
+                <div className="spacer" />
+                {busy && (
+                  <button className="stop" onClick={() => call("stop")}>
+                    Stop all
+                  </button>
+                )}
+                <button disabled={busy} onClick={add}>
+                  <Plus />
+                  Add agent
+                </button>
+              </div>
+              {ready && (
+                <Graph
+                  key={revision}
+                  {...{
+                    team,
+                    edges: routeEdges,
+                    selected: a.id,
+                    select: S,
+                    stats,
+                    update,
+                    flow,
+                    busy,
+                  }}
+                />
+              )}
+            </div>
+            <div className="inspector">
+              <h6>Agent inspector</h6>
+              <div className="row">
+                <Avatar i={team.indexOf(a)} />
+                <select value={a.id} onChange={(e) => S(e.target.value)}>
+                  {team.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.role}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="tabs">
+                {["Setup", "Chat", "Logs", "Diff"].map((x) => (
+                  <button
+                    key={x}
+                    className={tab === x ? "active" : ""}
+                    onClick={() => T(x)}
+                  >
+                    {x}
+                  </button>
+                ))}
+              </div>
+              {tab === "Setup" ? (
+                <>
+                  <label>
+                    Role
+                    <input
+                      disabled={busy || team.indexOf(a) < 3}
+                      value={a.role}
+                      onChange={(e) => edit({ role: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Provider
+                    <select
+                      value={a.provider}
+                      onChange={(e) =>
+                        edit({
+                          provider: e.target.value,
+                          model: "",
+                          effort: "",
+                          price: 0,
+                        })
+                      }
+                    >
+                      {providers.map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Model ID
+                    <input
+                      list="models"
+                      placeholder={
+                        providers.indexOf(a.provider) < 3
+                          ? "Provider default"
+                          : "Required"
+                      }
+                      value={a.model}
+                      onChange={(e) => edit({ model: e.target.value })}
+                    />
+                  </label>
+                  <datalist id="models">
+                    {a.provider === "Antigravity" &&
+                      info.models
+                        ?.trim()
+                        .split("\n")
+                        .map((x) => (
+                          <option key={x} value={x.split("\t")[0]} />
+                        ))}
+                  </datalist>
+                  <label>
+                    Reasoning effort
+                    <select
+                      disabled={
+                        ![
+                          "Codex",
+                          "Claude",
+                          "Antigravity",
+                          "OpenAI API",
+                        ].includes(a.provider)
+                      }
+                      value={a.effort}
+                      onChange={(e) => edit({ effort: e.target.value })}
+                    >
+                      <option value="">Provider default</option>
+                      {[
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        ...(["Claude", "Antigravity"].includes(a.provider)
+                          ? ["max"]
+                          : []),
+                      ].map((x) => (
+                        <option value={x} key={x}>
+                          {x}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {a.provider.endsWith("API") && (
+                    <label>
+                      Estimated USD per million tokens
+                      <input
+                        type="number"
+                        min={0}
+                        value={a.price || 0}
+                        onChange={(e) =>
+                          edit({ price: Math.max(0, +e.target.value) })
+                        }
+                      />
+                    </label>
+                  )}
+                  {busy && (
+                    <button
+                      className="primary"
+                      onClick={() => call("switch", a)}
+                    >
+                      Apply switch now
+                    </button>
+                  )}
+                  <label>
+                    Permissions
+                    <select
+                      disabled={busy}
+                      value={a.mode}
+                      onChange={(e) => edit({ mode: e.target.value })}
+                    >
+                      <option value="">Inherit · {s.mode}</option>
+                      {modes.map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Role instructions
+                    <textarea
+                      rows={3}
+                      disabled={busy}
+                      value={a.instructions}
+                      placeholder="Define responsibilities…"
+                      onChange={(e) => edit({ instructions: e.target.value })}
+                    />
+                  </label>
+                  <div className="line" />
+                  <small>
+                    {st.status || "Idle"} · {st.tokens || 0} tokens reported
+                  </small>
+                  <p>
+                    {st.task ||
+                      "Drag between node handles to connect agents. Double-click a connection to remove it."}
+                  </p>
+                  {team.indexOf(a) >= 3 && team.length > 4 && (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        update({
+                          team: team.filter((x) => x !== a),
+                          edges: edges.filter(
+                            (e) => e.source !== a.id && e.target !== a.id,
+                          ),
+                        });
+                        S("0");
+                      }}
+                    >
+                      <Trash2 />
+                      Remove agent
+                    </button>
+                  )}
+                </>
+              ) : (
+                <pre>
+                  {st[{ Chat: "message", Logs: "log", Diff: "diff" }[tab]] ||
+                    "No activity yet."}
+                </pre>
+              )}
+            </div>
+          </div>
+        </AgentMap>
+      )}
       {(q || modal) && (
         <div className="shade">
           <div className="dialog">

@@ -26,16 +26,87 @@ body {
 }
 .dark {
   color-scheme: dark;
-  --bg: #181a22;
-  --side: #20222d;
-  --panel: #252833;
-  --ink: #f3f3fc;
-  --sub: #aab2c9;
-  --line: #393c49;
-  --accent: #b7a4ff;
-  --tint: #393252;
-  --grid: #373b47;
+  --bg: #101010;
+  --side: #171717;
+  --panel: #1e1e1e;
+  --ink: #f3f3f3;
+  --sub: #a6a6a6;
+  --line: #303030;
+  --accent: #eee;
+  --tint: #2c2c2c;
+  --grid: #383838;
 }
+.dark .primary,
+.dark .brand b {
+  background: #f2f2f2;
+  color: #111;
+}
+.dark header {
+  background: var(--bg);
+  border: none;
+}
+.dark header select,
+.dark .mapTrigger {
+  background: transparent;
+}
+.dark .nav.active {
+  background: #2b2b2b;
+}
+.dark .project {
+  background: #212121;
+}
+.dark .stop,
+.dark .error,
+.failed {
+  color: #fb8989;
+}
+header h2 {
+  font-size: 16px;
+}
+.mapTrigger small {
+  margin: 0 0 0 2px;
+  border-radius: 6px;
+  padding: 1px 5px;
+  background: var(--tint);
+}
+.mapDialog {
+  background: var(--bg);
+  color: var(--ink);
+  width: min(1350px, 94vw);
+  height: 90vh;
+  max-height: 920px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 20px 100px #0005;
+}
+.mapDialog::backdrop {
+  background: #0009;
+  backdrop-filter: blur(5px);
+}
+.mapDialog .team {
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
+}
+.closeMap {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 3;
+  padding: 7px;
+  border: none;
+}
+.inspector h6 {
+  margin-bottom: 23px;
+}
+.dark .chosen {
+  border-color: #ac97ff;
+}
+.dark .node {
+  background: #202020;
+}
+
 aside,
 .middle,
 main,
@@ -370,43 +441,156 @@ p {
   line-height: 1.6;
   font-size: 13px;
 }
+
 .chat {
-  height: clamp(192px, 25vh, 295px);
-  border-top: 1px solid var(--line);
-  padding: 16px 22px;
-  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 28px 18px;
+  background: var(--bg);
+  align-items: center;
+}
+.chat.empty {
+  justify-content: center;
+  padding-bottom: 13vh;
+}
+.welcome h1 {
+  font-weight: 530;
+  font-size: 32px;
+  letter-spacing: -1px;
+  margin-bottom: 26px;
 }
 .feed {
   flex: 1;
+  width: 100%;
+  min-height: 0;
   overflow: auto;
+  padding: 12px max(0px, calc(50% - 390px)) 20px;
 }
 .entry,
 pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.55;
-  margin: 7px 0;
+  line-height: 1.6;
   font-size: 13px;
 }
+.entry {
+  font-size: 16px;
+  margin: 0 0 28px;
+}
 .entry strong {
-  color: var(--accent);
-  margin-right: 7px;
+  display: block;
+  font-size: 13px;
+  color: var(--sub);
+  margin-bottom: 5px;
+}
+.entry.mine {
+  padding: 12px 18px;
+  background: var(--tint);
+  border-radius: 20px;
+  max-width: 82%;
+  width: fit-content;
+  margin-left: auto;
+}
+.composerWrap {
+  width: min(100%, 780px);
 }
 .compose {
+  display: block;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 4px 10px;
-  background: var(--bg);
+  background: var(--panel);
+  padding: 12px;
+  border-radius: 24px;
+  box-shadow: 0 5px 20px #0001;
+}
+.dark .compose {
+  background: #222;
+  border-color: #383838;
 }
 .compose:focus-within {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--sub) 45%, var(--line));
 }
 .compose textarea {
   background: none;
-  border: none;
   resize: none;
   box-shadow: none;
   margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  border: 0;
+  padding: 6px 9px 14px;
+  field-sizing: content;
+  min-height: 70px;
+  max-height: 24vh;
+}
+.compose textarea::placeholder {
+  color: var(--sub);
+}
+.composeActions,
+.suggestions,
+.mention {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.composeActions button,
+.mention {
+  border-radius: 20px;
+  background: transparent;
+  color: var(--sub);
+  border: none;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 10px;
+}
+.choose {
+  max-width: 43%;
+}
+.mention {
+  position: relative;
+  margin: 0;
+}
+.mention:hover {
+  background: var(--tint);
+}
+.mention select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.mention svg {
+  width: 17px;
+  height: 17px;
+}
+.composeActions button.primary {
+  height: 35px;
+  width: 35px;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 0;
+}
+.composeActions button.primary svg {
+  width: 21px;
+  height: 21px;
+}
+.suggestions {
+  justify-content: center;
+  margin-top: 18px;
+}
+.suggestions button {
+  background: transparent;
+  border-radius: 20px;
+  color: var(--sub);
+  font-weight: 450;
+}
+.runState {
+  text-align: center;
+  color: var(--sub);
+  font-size: 12px;
+  margin-top: 11px;
+  min-height: 17px;
 }
 .scroll {
   overflow: auto;

@@ -1,5 +1,7 @@
-First private Windows x64 preview of Maestro. Download Maestro-Windows-x64.exe and compare it with SHA256SUMS.txt. The installer is unsigned.
+Maestro 0.1.1 opens in a black, chat-first workspace. Light mode is still available in the sidebar.
 
-Includes the interactive team graph, CLI coordination, supervised edits, reviewer retries, usage views, presets, memory, checkpoints and optional API and local adapters. Start with Planning on a trusted test project. See the README for current limits.
+- Use **Agent map** in the top bar for the live graph, model controls, logs and diffs.
+- Close with Escape, the × button or a click outside. The draft stays in the composer.
+- Use Mention to address an agent directly. The composer stays below the conversation once you start chatting.
 
-Verified in development with a live Claude Code, Codex and Antigravity handoff on a disposable fixture, ten automated tests, TypeScript checks and the packaged desktop navigation test. Clean-machine installation and update behavior remain unverified.
+This private preview is unsigned. Compare the Windows x64 installer with SHA256SUMS.txt before installation.
