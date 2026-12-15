@@ -35,10 +35,10 @@ function locate(root, name) {
   }
   return f;
 }
-function read(root, name) {
+function read(root, name, limit = 100000) {
   let file = locate(root, name);
   if (!fs.existsSync(file)) return null;
-  if (fs.statSync(file).size > 100000) throw Error("File too large: " + name);
+  if (fs.statSync(file).size > limit) throw Error("File too large: " + name);
   let text = fs.readFileSync(file, "utf8");
   if (
     sensitive(text) ||
@@ -49,7 +49,7 @@ function read(root, name) {
     throw Error("Sensitive or non-text file: " + name);
   return text;
 }
-async function catalog(root, signal) {
+async function catalog(root, signal, limit = 2500) {
   let names = [];
   if (bins.Git && fs.existsSync(path.join(root, ".git"))) {
     let raw = await exec(
@@ -70,7 +70,7 @@ async function catalog(root, signal) {
       for (let e of fs.readdirSync(path.join(root, dir), {
         withFileTypes: true,
       })) {
-        if (names.length >= 2500) break;
+        if (names.length >= limit) break;
         let n = dir + e.name;
         try {
           locate(root, n);
@@ -83,7 +83,7 @@ async function catalog(root, signal) {
     }
     walk("");
   }
-  return [...new Set(names)].slice(0, 2500);
+  return [...new Set(names)].slice(0, limit);
 }
 function context(root, names, goal, wanted = []) {
   let words = goal

@@ -57,6 +57,15 @@ const project = () => ({
     diff: w.diff(changes),
   })),
 });
+const sourceLinks = new Set();
+function recordSources(message) {
+  if (
+    message.type === "tool" &&
+    message.status === "done" &&
+    Array.isArray(message.sources)
+  )
+    for (const link of message.sources) sourceLinks.add(link);
+}
 const apis = ["OpenAI API", "Anthropic API", "Gemini API"];
 const links = {
   Codex: "https://developers.openai.com/codex/cli/",
@@ -102,7 +111,19 @@ function recentUsage() {
 async function handle(method, d) {
   switch (method) {
     case "quotas": {
-      if (smoke && !livePreview) return {};
+      if (smoke && !livePreview)
+        return {
+          Codex: {
+            five: {
+              used: 23,
+              reset: new Date(Date.now() + 3600000).toISOString(),
+            },
+            week: {
+              used: 53,
+              reset: new Date(Date.now() + 3 * 86400000).toISOString(),
+            },
+          },
+        };
       pendingQuota ??= readQuotas((provider, windows) =>
         send({ type: "quota", provider, windows }),
       ).finally(() => {
@@ -111,7 +132,7 @@ async function handle(method, d) {
       return await pendingQuota;
     }
     case "totals":
-      return rolling(recentUsage());
+      return rolling(recentUsage(), Date.now(), true);
     case "init":
       return {
         version: app.getVersion(),
@@ -125,6 +146,11 @@ async function handle(method, d) {
     case "config":
       save("config", d);
       break;
+    case "source": {
+      if (sourceLinks.has(d))
+        await shell.openExternal(require("./research").target(d).href);
+      break;
+    }
     case "open":
       if (Object.hasOwn(links, d)) await shell.openExternal(links[d]);
       break;
@@ -241,6 +267,7 @@ async function handle(method, d) {
               : m,
           )
         : [];
+      messages.forEach(recordSources);
       root = target;
       return { ...project(), library, messages };
     }
@@ -297,7 +324,7 @@ async function handle(method, d) {
         throw Error("Project changed. Reopen the conversation.");
       if (installing) throw Error("Update in progress");
       if (run) throw Error("Choose a folder and finish any active run first");
-      const modes = ["Supervised", "Manual", "Planning", "Autonomous"];
+      const { modes } = require("./permissions");
       if (
         !modes.includes(d.settings.mode) ||
         !Array.isArray(d.team) ||
@@ -309,15 +336,36 @@ async function handle(method, d) {
       run = new Run({
         ...(smoke
           ? {
-              call: async () => {
+              web: async () => [{ title: "Test", url: "https://example.org/" }],
+              call: async (_a, prompt) => {
+                if (
+                  d.goal.startsWith("How would you split") &&
+                  !prompt.includes('"toolResults":[{')
+                )
+                  return {
+                    body: {
+                      requests: [{ tool: "web_search", query: "test query" }],
+                    },
+                  };
                 if (d.goal.startsWith("Implement the search"))
                   await new Promise((resolve) => {
                     finishSmoke = resolve;
                   });
-                return { body: { summary: "Test reply" } };
+                return {
+                  body: {
+                    summary: "Test reply [Example](https://example.org/)",
+                  },
+                };
               },
             }
           : {}),
+        async openDownload(value, signal) {
+          const { target, resolvePublic } = require("./research");
+          const url = target(value);
+          await resolvePublic(url, signal);
+          signal.throwIfAborted();
+          if (!smoke) await shell.openExternal(url.href);
+        },
         goal: d.goal,
         team: d.team,
         settings: d.settings,
@@ -326,6 +374,7 @@ async function handle(method, d) {
         lmBase: load("lmBase", defaultLM),
         root,
         send(e) {
+          recordSources(e);
           if (
             e.type === "usage" &&
             e.tokens > 0 &&
@@ -497,6 +546,13 @@ app.whenReady().then(() => {
         ))
       )
         throw Error("Missing usage bars");
+      if (
+        !livePreview &&
+        !(await js(
+          'document.querySelector(".quotaItem .providerLabel small")?.innerText.startsWith("Resets ")',
+        ))
+      )
+        throw Error("Missing next reset");
       await js('document.querySelector(".showAll").click()');
       await wait(100);
       if (
@@ -671,11 +727,20 @@ app.whenReady().then(() => {
         "How would you split work on a search filter and its tests?",
       );
       await js('document.querySelector(".composeActions .primary").click()');
-      await wait(180);
-      await js(
-        'document.querySelector(".inlineDecision button.primary").click()',
-      );
+      await wait(150);
+      if (
+        !(await js(
+          'document.querySelector("header select").value==="Approve for me"&&document.querySelector("header select").options.length===3&&!document.querySelector(".inlineDecision")',
+        ))
+      )
+        throw Error("Unexpected startup prompt or permission choices");
       await wait(350);
+      if (
+        !(await js(
+          'document.querySelector(".assistantReply .sourceLink")?.title==="https://example.org/"',
+        ))
+      )
+        throw Error("Missing source");
       if (
         !(await js(
           'document.querySelector(".feed")?.innerText.includes("Test reply")',
@@ -745,7 +810,9 @@ app.whenReady().then(() => {
         ))
       )
         throw Error("Team reports leaked into chat");
-      await js('document.querySelector(".workToggle").click()');
+      await js(
+        'Array.from(document.querySelectorAll(".workToggle")).at(-1).click()',
+      );
       await wait(100);
       if (
         !(await js(
@@ -753,7 +820,9 @@ app.whenReady().then(() => {
         ))
       )
         throw Error("Work details missing");
-      await js('document.querySelector(".workToggle").click()');
+      await js(
+        'Array.from(document.querySelectorAll(".workToggle")).at(-1).click()',
+      );
 
       await wait(400);
       if (!app.isPackaged && !livePreview)

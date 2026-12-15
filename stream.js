@@ -225,7 +225,7 @@ function codex(file, cwd, env, a, prompt, signal, stream) {
               experimental_use_freeform_apply_patch: false,
             },
             developerInstructions:
-              "Do not invoke any tools. Use only the provided context.",
+              "Do not invoke native tools. Use the Maestro JSON request protocol in the prompt to gather evidence.",
           });
         }
         if (e.id === 2) {
@@ -256,7 +256,7 @@ function codex(file, cwd, env, a, prompt, signal, stream) {
       }
     });
     send(1, "initialize", {
-      clientInfo: { name: "maestro", title: "Maestro", version: "0.1.7" },
+      clientInfo: { name: "maestro", title: "Maestro", version: "0.1.8" },
       capabilities: { experimentalApi: true },
     });
   });

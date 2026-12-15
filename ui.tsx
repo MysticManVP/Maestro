@@ -61,7 +61,7 @@ import {
   Network,
 } from "lucide-react";
 const bridge = (window as any).maestro;
-const modes = ["Supervised", "Manual", "Autonomous", "Planning"];
+import { modes, migrate } from "./permissions";
 const providers = [
   "Codex",
   "Claude",
@@ -120,7 +120,7 @@ const defaults = {
   team: initial,
   edges: routes,
   settings: {
-    mode: "Supervised",
+    mode: "Approve for me",
     extra: 2,
     minutes: 30,
     tokens: 0,
@@ -278,6 +278,20 @@ function AgentMap({ close, children }) {
   );
 }
 
+import { nextReset } from "./reset-time";
+function ProviderLabel({ name, quotas, totals }) {
+  const reset = nextReset(
+    quotas[name],
+    totals[name],
+    providers.indexOf(name) >= 3,
+  );
+  return (
+    <div className="providerLabel">
+      <strong>{name}</strong>
+      <small title={reset.title}>{reset.label}</small>
+    </div>
+  );
+}
 function UsageMeters({ name, quotas, totals, limits }) {
   const local = providers.indexOf(name) >= 3;
   return (
@@ -306,7 +320,12 @@ function UsageMeters({ name, quotas, totals, limits }) {
           : value
             ? "Used " +
               display +
-              (value.reset ? " · Resets " + value.reset : "")
+              (value.reset
+                ? " · Resets " +
+                  (/^\d{4}-/.test(value.reset)
+                    ? new Date(value.reset).toLocaleString()
+                    : value.reset)
+                : "")
             : "Unavailable · Check Connections";
         return (
           <div className="meter" key={key} title={title}>
@@ -585,7 +604,6 @@ function App() {
     return () => clearInterval(timer);
   }, [busy]);
 
-  const chatConsent = useRef("");
   const began = useRef(0),
     follow = useRef(true),
     roster = useRef(team);
@@ -616,7 +634,7 @@ function App() {
         if (v.config) {
           if (!v.config.settings.chatTheme)
             Object.assign(v.config.settings, { dark: true, chatTheme: true });
-          C(v.config);
+          C(migrate(v.config));
         }
         R(true);
         probe(false);
@@ -846,7 +864,7 @@ function App() {
     filterChats("");
     showMap(false);
     requestAnimationFrame(() => input.current?.focus());
-    chatConsent.current = "";
+
     H(messages);
     D({});
     K({});
@@ -928,23 +946,6 @@ function App() {
           .join("\n"),
       });
   }
-  const directAgent =
-    team.find((t) =>
-      msg
-        .trimStart()
-        .toLowerCase()
-        .startsWith("@" + t.role.toLowerCase() + " "),
-    ) || (!info.root ? team[0] : null);
-  const chatScope =
-    directAgent && !info.root
-      ? JSON.stringify([
-          directAgent.id,
-          directAgent.provider,
-          directAgent.model,
-          info.lmBase,
-          info.global,
-        ])
-      : "";
   useEffect(() => {
     if (!inlinePending() && page === "Chat") input.current?.focus();
     function inlinePending() {
@@ -962,11 +963,7 @@ function App() {
       return choose(msg.trim());
     if (progress !== null) return E("Wait for the update to finish.");
     follow.current = true;
-    if (!busy) {
-      if (chatScope && chatConsent.current === chatScope) return start();
-      L("Start");
-      return;
-    }
+    if (!busy) return start();
     addChat({ text: msg, from: "You" });
     call("note", msg);
     M("");
@@ -978,7 +975,7 @@ function App() {
       edges: edges.filter((e) => !e.target.startsWith("extra")),
     });
     L("");
-    chatConsent.current = chatScope;
+
     began.current = Date.now();
     follow.current = true;
     B(true);
@@ -1052,7 +1049,7 @@ function App() {
         },
       ]
     : edges;
-  const inline = page === "Chat" && !!(q || modal === "Start");
+  const inline = page === "Chat" && !!q;
   const decision = (q || modal) && (
     <div className={inline ? "inlineDecision" : "shade"}>
       <div key={q?.qid || modal} className="dialog">
@@ -1128,68 +1125,6 @@ function App() {
                 </button>
               ))}
               <button onClick={() => call("stop")}>Stop all</button>
-            </div>
-          </>
-        ) : modal === "Start" ? (
-          <>
-            <h2>
-              {info.root
-                ? "Start a " + s.mode.toLowerCase() + " run?"
-                : "Send a chat message?"}
-            </h2>
-            <p>
-              {info.root ||
-                "No project open. This conversation cannot edit files or run project commands."}
-            </p>
-            {team.some((t) => t.provider === "LM Studio") && (
-              <p>LM Studio server · {info.lmBase}</p>
-            )}
-            {info.root &&
-              s.mode !== "Planning" &&
-              team.some((t) => (t.mode || s.mode) === "Autonomous") && (
-                <p className="error">
-                  Autonomous access is enabled. Project scripts and generated
-                  code can run as your Windows user without further prompts.
-                  Only continue with trusted projects and tools.
-                </p>
-              )}
-            {info.root ? (
-              <>
-                <p>
-                  Selected project text, file names, recent chat and enabled
-                  memories may be sent to{" "}
-                  {Array.from(new Set(team.map((t) => t.provider))).join(", ")}.
-                  Open only trusted projects without secrets. Providers may
-                  retain history or bill usage.
-                </p>
-                <p>
-                  {team
-                    .map((t) => t.role + " · " + (t.mode || s.mode))
-                    .join(" / ")}
-                </p>
-              </>
-            ) : (
-              <p>
-                Send messages, recent chat and enabled global memories to{" "}
-                {directAgent?.role} on {directAgent?.provider} for this session?
-                Provider usage may be billed.
-              </p>
-            )}
-            {info.root && s.mode !== "Planning" && !directAgent && tests}
-            {test === "npm run test" && (
-              <p>Runs lint and build afterward when defined.</p>
-            )}
-            <div className="row">
-              <button onClick={() => L("")}>Cancel</button>
-              <button
-                className="primary"
-                disabled={
-                  !!info.root && !directAgent && !test && s.mode !== "Planning"
-                }
-                onClick={start}
-              >
-                {info.root ? "Start run" : "Send message"}
-              </button>
             </div>
           </>
         ) : (
@@ -1424,7 +1359,7 @@ function App() {
                 className="quotaItem"
                 onClick={() => P("Usage")}
               >
-                <strong>{name}</strong>
+                <ProviderLabel {...{ name, quotas, totals }} />
                 <UsageMeters
                   {...{ name, quotas, totals, limits: cfg.limits || {} }}
                 />
@@ -1475,7 +1410,25 @@ function App() {
                   : "Downloading " + progress + "%"}
             </button>
           )}
+          {info.root && (
+            <button
+              className={s.planOnly ? "active" : ""}
+              disabled={busy}
+              aria-pressed={!!s.planOnly}
+              onClick={() => setting({ planOnly: !s.planOnly })}
+              title="Plan without editing files"
+            >
+              <ClipboardList />
+              Plan
+            </button>
+          )}
           <select
+            aria-label="Permissions"
+            title={
+              s.mode === "Full access"
+                ? "Project commands may run without approval"
+                : "Manage permission details in Settings"
+            }
             disabled={busy}
             value={s.mode}
             onChange={(e) => setting({ mode: e.target.value })}
@@ -1529,7 +1482,6 @@ function App() {
                     P("Memory");
                   }}
                 />
-                {modal === "Start" && <div className="entry mine">{msg}</div>}
               </div>
             ) : inline ? (
               <div className="feed">
@@ -1791,9 +1743,9 @@ function App() {
 
                   <h2>Provider usage</h2>
                   <p>
-                    Subscription bars show the percentage used. Hover over a bar
-                    for its reset time. A dash means the provider did not return
-                    a reading.
+                    The nearest reset appears in local time beside each
+                    provider. Hover over a bar for its individual reset. A dash
+                    means the provider did not return a reading.
                   </p>
                   <button
                     disabled={loadingLimits}
@@ -1809,14 +1761,15 @@ function App() {
                           <h2>API and local usage</h2>
                           <p>
                             These bars count reported tokens in Maestro over the
-                            last five hours and seven days. Enter optional token
+                            last five hours and seven days. Next shows when the
+                            oldest usage starts to expire. Enter optional token
                             targets to show percentages. Targets do not limit
                             spending or execution.
                           </p>
                         </>
                       )}
                       <div className="box row limitRow">
-                        <strong>{name}</strong>
+                        <ProviderLabel {...{ name, quotas, totals }} />
                         <UsageMeters
                           {...{
                             name,
@@ -2230,15 +2183,54 @@ function App() {
                     ))}
                   </div>
                   <h2>Run controls</h2>
+                  <label>
+                    Team permissions
+                    <select
+                      value={s.mode}
+                      disabled={busy}
+                      onChange={(e) => setting({ mode: e.target.value })}
+                    >
+                      {modes.map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
                   <p>
-                    Planning only produces a plan. Manual prompts for every
-                    model request and edit batch. Supervised asks before writes
-                    and tests. Autonomous allows both without prompting. Only
-                    use trusted folders and scripts.
+                    Ask for approval confirms web requests, project file
+                    sharing, edits and scripts. Approve for me allows project
+                    edits and web reads. Commands that could download files or
+                    write outside the project require approval. Full access also
+                    runs project scripts without prompting. Use Plan to prevent
+                    project edits.
+                  </p>
+                  <p>
+                    Sending a message shares recent chat, project context and
+                    enabled memories with your selected providers. Charges may
+                    apply.
                   </p>
                   <div className="box">
                     <fieldset disabled={busy}>
                       {tests}
+                      <label>
+                        Web access
+                        <select
+                          value={s.web || "Allow"}
+                          onChange={(e) => setting({ web: e.target.value })}
+                        >
+                          <option value="Ask">Ask before each request</option>
+                          <option value="Allow">
+                            Allow searches and public pages
+                          </option>
+                          <option value="Off">Off</option>
+                        </select>
+                      </label>
+                      <p>
+                        Searches send queries to Bing. Public HTTPS pages
+                        receive the requested URL. Automatic access can disclose
+                        private data. Ask for approval still asks first. Agent
+                        download links always require your approval and open in
+                        your browser.
+                      </p>
                       {[
                         ["extra", "Additional workers", 0, 12],
                         ["minutes", "Timeout in minutes", 1, 1440],
@@ -2451,11 +2443,21 @@ function App() {
                       onChange={(e) => edit({ mode: e.target.value })}
                     >
                       <option value="">Inherit · {s.mode}</option>
-                      {modes.map((x) => (
-                        <option key={x}>{x}</option>
+                      {modes.map((x, i) => (
+                        <option key={x} disabled={i > modes.indexOf(s.mode)}>
+                          {x}
+                        </option>
                       ))}
                     </select>
                   </label>
+                  {a.planOnly && (
+                    <button
+                      disabled={busy}
+                      onClick={() => edit({ planOnly: false })}
+                    >
+                      Remove legacy plan-only restriction
+                    </button>
+                  )}
                   <label>
                     Role instructions
                     <textarea

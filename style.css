@@ -1415,3 +1415,48 @@ header select {
   font-size: 15px;
   line-height: 1.68;
 }
+
+.sourceLink {
+  display: inline;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  border: 0;
+  padding: 0;
+  text-align: left;
+}
+.toolRow .sourceLink {
+  display: block;
+  margin: 5px 12px;
+}
+
+.providerLabel {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.providerLabel small {
+  font-size: 11px;
+  color: var(--sub);
+  font-weight: 400;
+}
+.limitRow .providerLabel {
+  width: 195px;
+  justify-content: flex-start;
+}
+.limitRow .providerLabel strong {
+  min-width: 0;
+}
+.limitRow {
+  gap: 14px;
+}
+.providerLabel small {
+  white-space: normal;
+  text-align: left;
+}

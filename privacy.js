@@ -44,7 +44,7 @@ function toolEnv(kind, source = process.env) {
   );
 }
 const credential =
-  /-----BEGIN [^\r\n]*PRIVATE KEY|(?:sk-|gh[oprsu]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA)[a-z0-9_-]{16,}|(?:bearer\s+)[a-z0-9._~+/-]{10,}|(?:password|passwd|token|secret|api[_-]?key|authorization|connectionstring)["']?\s*[:=]\s*["']?[^\s"',;]{8,}|[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i;
+  /-----BEGIN [^\r\n]*PRIVATE KEY|(?:sk-|gh[oprsu]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA)[a-z0-9_-]{16,}|(?:bearer\s+)[a-z0-9._~+/-]{10,}|(?:password|passwd|token|secret|api[_-]?key|authorization|connectionstring)["']?\s*[:=]\s*["']?[^\s"',;]{8,}|:\/\/[^/\s:@]+:[^/\s@]+@/i;
 function sensitive(text) {
   return credential.test(text);
 }

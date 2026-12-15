@@ -23,7 +23,7 @@ function harness(options = {}) {
     team,
     memory: [],
     goal: "Fix value",
-    settings: { mode: "Autonomous", minutes: 1, retries: 1, extra: 1 },
+    settings: { mode: "Full access", minutes: 1, retries: 1, extra: 1 },
     snapshot: (c) => backups.push(c),
     send: (e) => events.push(e),
     call: async (a) => ({
@@ -90,7 +90,7 @@ test("review rejection causes a revision with prior feedback and checkpoints", a
 });
 test("manual approvals block access until user answers", async () => {
   const { r, events, root } = harness();
-  r.settings.mode = "Manual";
+  r.settings.mode = "Ask for approval";
   r.send = (e) => {
     if (e.type === "question")
       queueMicrotask(() => r.answer({ id: e.qid, value: "Stop" }));
@@ -100,7 +100,7 @@ test("manual approvals block access until user answers", async () => {
 });
 test("planning never invokes workers or writes files", async () => {
   const { r, backups } = harness();
-  r.settings.mode = "Planning";
+  r.settings.planOnly = true;
   assert.equal(await r.execute(), "Plan ready");
   assert.equal(backups.length, 0);
 });
@@ -331,7 +331,7 @@ test("test stdout stays local and does not enter reviewer evidence", async () =>
 });
 test("changing provider during a supervised file approval requires a new decision", async () => {
   const { r } = harness();
-  r.settings.mode = "Supervised";
+  r.settings.mode = "Ask for approval";
   let approvals = [];
   r.send = (e) => {
     if (e.type !== "question") return;
@@ -643,4 +643,268 @@ test("project questions return one answer without exposing planning notes", asyn
     events.filter((e) => e.reply).map((e) => e.text),
     ["Yes."],
   );
+});
+
+const research = require("./research"),
+  agentTools = require("./agent-tools");
+test("the web reader accepts only public HTTPS sites and public IPv4 destinations", () => {
+  for (const url of [
+    "file:///tmp/file",
+    "http://example.org",
+    "https://127.0.0.1",
+    "https://[::1]/",
+    "https://router.local",
+    "https://site.example.org:81",
+    "https://user@example.org",
+    "https://localhost/",
+    "https://0x7f000001",
+  ])
+    assert.throws(() => research.target(url));
+  for (const address of [
+    "127.0.0.1",
+    "10.0.0.1",
+    "169.254.169.254",
+    "192.168.1.4",
+    "100.64.0.1",
+    "::1",
+  ])
+    assert.equal(research.publicIP(address), false);
+  assert.equal(research.publicIP("8.8.8.8"), true);
+  assert.equal(
+    research.target("https://example.org/page#anchor").href,
+    "https://example.org/page",
+  );
+  assert.throws(() =>
+    agentTools.normalize(
+      { tool: "web_search", query: "C:\\project\\source.js" },
+      "",
+    ),
+  );
+});
+test("search results preserve citations and the text reader skips script content", () => {
+  const results = research.searchResults(
+    "<rss><channel><item><title>A &amp; B</title><link>https://example.org/page</link><description>Result</description></item><item><link>http://localhost</link></item></channel></rss>",
+  );
+  assert.deepEqual(results, [
+    { title: "A & B", url: "https://example.org/page", snippet: "Result" },
+  ]);
+  assert.equal(
+    research.pageText(
+      "<p>Read</p><script>hidden</script><style>hidden</style><p>this</p>",
+    ),
+    "Read this",
+  );
+});
+test("every role including custom agents can combine project and web tools and return only one reply", async () => {
+  const { r, events } = harness();
+  r.settings.web = "Allow";
+  r.web = async (req) =>
+    req.tool === "web_search"
+      ? [{ url: "https://example.org/", title: "example" }]
+      : { url: req.url, text: "public documentation" };
+  for (const a of r.team) {
+    let requests = 0;
+    r.call = async (_, prompt) => {
+      requests++;
+      if (requests === 1)
+        return {
+          body: JSON.stringify({
+            requests: [
+              { tool: "list_files" },
+              { tool: "search_files", query: "0" },
+              { tool: "read_file", path: "value.txt" },
+              { tool: "web_search", query: "example" },
+            ],
+          }),
+          tokens: 1,
+        };
+      assert.match(prompt, /"content":"0"/);
+      assert.match(prompt, /"matches":/);
+      if (requests === 2)
+        return {
+          body: {
+            requests: [{ tool: "open_url", url: "https://example.org/" }],
+          },
+          tokens: 2,
+        };
+      assert.match(prompt, /public documentation/);
+      return { body: { summary: "final" }, tokens: 3 };
+    };
+    await r.turn(a, "Reply directly", {}, true);
+  }
+  assert.equal(r.tokens, r.team.length * 6);
+  assert.equal(
+    events.filter((e) => e.type === "message").length,
+    r.team.length,
+  );
+  assert.equal(
+    events.filter((e) => e.text === "Read page" && e.sources?.length === 1)
+      .length,
+    r.team.length,
+  );
+});
+test("web off and skip prevent network requests even in a folderless chat", async () => {
+  for (const web of ["Off", "Ask"]) {
+    let count = 0,
+      asked = 0;
+    const { r } = harness({
+      root: "",
+      web: () => {
+        count++;
+      },
+    });
+    r.settings.web = web;
+    r.ask = async () => {
+      asked++;
+      return "Skip";
+    };
+    const results = await agentTools.collect(
+      r,
+      r.team[0],
+      [
+        { tool: "web_search", query: "test" },
+        { tool: "read_file", path: "value.txt" },
+      ],
+      {},
+      r.abort.signal,
+    );
+    assert.equal(count, 0);
+    assert.equal(asked, web === "Off" ? 0 : 1);
+    assert.ok(results.every((x) => x.error));
+  }
+});
+test("on-demand file reads respect project boundaries and page large source files", async () => {
+  const { r, root } = harness();
+  fs.writeFileSync(path.join(root, "large.js"), "x".repeat(105000) + "last");
+  fs.writeFileSync(
+    path.join(root, "config.json"),
+    JSON.stringify({ password: "synthetic-value" }),
+  );
+  const calls = ["../outside.txt", ".env", "config.json", "large.js"].map(
+    (path) => ({ tool: "read_file", path, offset: 105000 }),
+  );
+  const results = await agentTools.collect(
+    r,
+    r.team[0],
+    calls,
+    {},
+    r.abort.signal,
+  );
+  assert.ok(results.slice(0, 3).every((x) => x.error));
+  assert.equal(results[3].value.content, "last");
+  const base = {};
+  await agentTools.collect(
+    r,
+    r.team[3],
+    [{ tool: "read_file", path: "value.txt" }],
+    { base },
+    r.abort.signal,
+  );
+  assert.equal(
+    w.proposal(root, base, [{ path: "value.txt", content: "2" }])[0].before,
+    "0",
+  );
+});
+test("supervised file access prompts before any model sees the added text", async () => {
+  const { r } = harness();
+  r.settings.mode = "Ask for approval";
+  let calls = 0;
+  r.call = async () => {
+    calls++;
+    return { body: { requests: [{ tool: "read_file", path: "value.txt" }] } };
+  };
+  r.ask = async (_, question, choices, details) => {
+    assert.equal(details, "value.txt");
+    throw Error("Declined");
+  };
+  await assert.rejects(r.turn(r.team[2], "Review", {}), /Declined/);
+  assert.equal(calls, 1);
+});
+
+const { migrate, modes, effective } = require("./permissions");
+test("three permission levels migrate old configs without silently granting full access", () => {
+  const cfg = migrate({
+    team: [{ mode: "Autonomous" }],
+    settings: { mode: "Autonomous" },
+    presets: [{ settings: { mode: "Planning" }, team: [] }],
+  });
+  assert.deepEqual(modes, [
+    "Ask for approval",
+    "Approve for me",
+    "Full access",
+  ]);
+  assert.equal(cfg.settings.mode, modes[1]);
+  assert.equal(cfg.team[0].mode, "");
+  assert.equal(cfg.presets[0].settings.planOnly, true);
+  assert.equal(effective({ mode: modes[1] }, { mode: modes[2] }), modes[1]);
+  assert.equal(effective({ mode: modes[2] }, { mode: modes[0] }), modes[0]);
+});
+test("approve for me performs project edits and web reads without startup approval", async () => {
+  const { r, root, events } = harness({
+    web: async () => [{ url: "https://example.org/" }],
+  });
+  r.settings.mode = "Approve for me";
+  r.ask = async () => {
+    throw Error("unexpected prompt");
+  };
+  const results = await agentTools.collect(
+    r,
+    r.team[0],
+    [{ tool: "web_search", query: "example" }],
+    {},
+    r.abort.signal,
+  );
+  assert.equal(results[0].value.length, 1);
+  assert.equal(await r.execute(), "Reviewed and tested");
+  assert.equal(w.read(root, "value.txt"), "1");
+  assert.equal(
+    events.some((e) => e.type === "question"),
+    false,
+  );
+});
+test("approve for me prompts before unrestricted test scripts and downloading files", async () => {
+  const { r, root } = harness();
+  r.settings.mode = "Approve for me";
+  r.settings.test = "node --test";
+  let prompted = [],
+    opened = false;
+  r.openDownload = async () => {
+    opened = true;
+  };
+  r.ask = async (_, q) => {
+    prompted.push(q);
+    if (q.startsWith("Run project")) throw Error("Denied");
+    return "Skip";
+  };
+  await assert.rejects(Run.prototype.check.call(r, r.team[0], root), /Denied/);
+  await agentTools.collect(
+    r,
+    r.team[0],
+    [{ tool: "download", url: "https://example.org/file.zip" }],
+    {},
+    r.abort.signal,
+  );
+  assert.equal(opened, false);
+  assert.equal(prompted.length, 2);
+  assert.match(prompted[1], /download/);
+});
+test("provider resets pick the nearest future window and rolling expiry", () => {
+  const { nextReset, resetTime } = require("./reset-time");
+  const now = new Date(2026, 11, 14, 21).getTime();
+  assert.equal(
+    resetTime("Dec 15, 12:30am (America/Los_Angeles)", now),
+    new Date(2026, 11, 15, 0, 30).getTime(),
+  );
+  const windows = {
+    week: { reset: new Date(now + 50000).toISOString() },
+    five: { reset: new Date(now + 80000).toISOString() },
+  };
+  assert.match(nextReset(windows, {}, false, now).title, /Weekly/);
+  const totals = rolling(
+    [{ provider: "Ollama", tokens: 10, time: now - 4000 }],
+    now,
+    true,
+  );
+  assert.equal(totals.Ollama.next, now + 18000000 - 4000);
+  assert.match(nextReset(null, totals.Ollama, true, now).label, /Next/);
 });

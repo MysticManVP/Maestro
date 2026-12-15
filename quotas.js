@@ -23,7 +23,7 @@ function codexWindows(r) {
     if (key)
       out[key] = percent(
         w.usedPercent,
-        w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString() : "",
+        w.resetsAt ? new Date(w.resetsAt * 1000).toISOString() : "",
       );
   }
   return out;
@@ -52,7 +52,7 @@ function agyWindows(raw) {
     const key = m[1].toLowerCase() === "weekly" ? "week" : "five";
     const value = percent(
       100 - Number(m[2]),
-      Date.parse(m[3]) ? new Date(m[3]).toLocaleString() : m[3],
+      Date.parse(m[3]) ? new Date(m[3]).toISOString() : m[3],
     );
     if (value && (!out[key] || value.used > out[key].used)) out[key] = value;
   }
@@ -132,7 +132,7 @@ function codex(cwd, env, catalog = false) {
     send({
       id: 1,
       method: "initialize",
-      params: { clientInfo: { name: "maestro", version: "0.1.5" } },
+      params: { clientInfo: { name: "maestro", version: "0.1.8" } },
     });
   });
 }
@@ -195,11 +195,18 @@ async function readQuotas(publish = () => {}) {
     } catch {}
   }
 }
-function rolling(events, now = Date.now()) {
+function rolling(events, now = Date.now(), details = false) {
   const counts = {};
   for (let { provider, tokens, time } of events) {
     if (time > now || now - time >= 604800000) continue;
     const p = (counts[provider] ??= { five: 0, week: 0 });
+    if (details) {
+      const next = Math.min(
+        time + 604800000,
+        now - time < 18000000 ? time + 18000000 : Infinity,
+      );
+      p.next = Math.min(p.next || Infinity, next);
+    }
     p.week += tokens;
     if (now - time < 18000000) p.five += tokens;
   }

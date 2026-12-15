@@ -139,7 +139,8 @@ function jsonBody(body) {
   const obj = JSON.parse(
     body.slice(body.indexOf("{"), body.lastIndexOf("}") + 1),
   );
-  if (typeof obj.summary !== "string") throw Error("Response needs a summary");
+  if (!Array.isArray(obj.requests) && typeof obj.summary !== "string")
+    throw Error("Response needs a summary");
   return obj;
 }
 const {

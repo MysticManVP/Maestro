@@ -21,7 +21,7 @@ let run = new Run({
   memory: [],
   goal: "Change answer.txt from 41 to 42. Do not change anything else. Assign a single task to worker 3. No worktree required.",
   settings: {
-    mode: "Supervised",
+    mode: "Ask for approval",
     test: "node --test",
     minutes: 4,
     retries: 1,

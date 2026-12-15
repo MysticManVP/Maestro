@@ -52,7 +52,27 @@ function Code({ text, lang = "" }) {
   );
 }
 
-export function Answer({ text }) {
+export function Answer({ text, sources = [] }) {
+  function linked(line) {
+    return line
+      .split(/(\[[^\]\n]{1,180}\]\(https:\/\/[^\s)]+\)|https:\/\/[^\s<>]+)/g)
+      .map((part, i) => {
+        if (i % 2 === 0) return part;
+        const match = part.match(/^\[(.+)\]\((https:.+)\)$/);
+        const url = match?.[2] || part.replace(/[.,;)]+$/, "");
+        if (!sources.includes(url)) return part;
+        return (
+          <button
+            key={i}
+            className="sourceLink"
+            title={url}
+            onClick={() => (window as any).maestro.call("source", url)}
+          >
+            {match?.[1] || url} ↗
+          </button>
+        );
+      });
+  }
   // Render a small Markdown subset as text. Never execute provider HTML or load external images.
   const fence = String.fromCharCode(96).repeat(3);
   return (
@@ -88,7 +108,7 @@ export function Answer({ text }) {
                             <code key={k}>{part.slice(1, -1)}</code>
                           )
                         ) : (
-                          part
+                          linked(part)
                         ),
                       )}
                     {"\n"}
@@ -162,6 +182,16 @@ export function Action({ m, inspect, output }) {
           {m.detail}
           {output ? "\n" + output : ""}
         </pre>
+        {m.sources?.map((url) => (
+          <button
+            className="sourceLink"
+            title={url}
+            key={url}
+            onClick={() => (window as any).maestro.call("source", url)}
+          >
+            {url} ↗
+          </button>
+        ))}
       </details>
     );
   if (m.type === "check")
@@ -358,6 +388,9 @@ export function Conversation({ rows, pending, stats, inspect, busy, lesson }) {
   const internal = pending.filter((m) => !m.reply);
   const visible = pending.filter((m) => m.reply);
   const content = rows.slice();
+  const sources = rows.flatMap(
+    (r) => r.items?.flatMap((t) => t.sources || []) || [],
+  );
   if (internal.length) {
     const last = content.at(-1);
     if (last?.type === "work")
@@ -395,7 +428,7 @@ export function Conversation({ rows, pending, stats, inspect, busy, lesson }) {
           );
         return (
           <div key={i} className="entry assistantReply">
-            <Answer text={m.text} />
+            <Answer text={m.text} sources={sources} />
             {!!m.lesson && typeof m.lesson === "string" && (
               <details className="replyOptions">
                 <summary aria-label="Reply options">•••</summary>
