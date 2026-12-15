@@ -12,10 +12,20 @@ Chat opens in black by default. Use **Agent map** in the top bar to view the tea
 
 **Use trusted projects only.** Project scripts run with your Windows account permissions. Review [Security and privacy](SECURITY.md) before sharing project context.
 
+## Updating
+
+On version 0.1.4 or earlier without GitHub CLI, install 0.1.5 or later once using the download link above. Maestro checks for new releases at startup and every six hours. Use **Settings → Check for updates** to check immediately. When **Update** appears in the top bar, finish active work and save anything you need from the current session. The button downloads and verifies the installer, opens Windows setup and exits Maestro. Complete the installer to finish upgrading.
+
+## Chat
+
+Ask a question without a project to chat with the manager. Maestro asks before sharing the first message with a provider for the session. Open a project to work on files. Chat shows active subagents, elapsed time, task progress, handoffs, proposed diffs and verification results. Expand the activity row to see who is working or waiting. Select a row to inspect logs. Responses use provider events, including partial Claude Code summaries when available. Internal reasoning is not displayed.
+
+Type `/` for commands or `@` for agents. Use arrows to select a suggestion, Tab or Enter to accept it, Shift+Enter for a line break and Escape in the composer to interrupt a run. Use `/agents`, `/diff`, `/status`, `/usage`, `/settings`, `/stop`, `/clear` or `/help`.
+
 ## Start a session
 
 1. Download `Maestro-Windows-x64.exe`. The installer is unsigned. Verify its SHA-256 checksum against the release notes before running it.
-2. In **Connections**, install any missing tools and sign in with the provider's own CLI. Refresh tools after installation. Windows may require restarting Maestro to see PATH changes. GitHub CLI signed in to the repository is needed for the in-app update button.
+2. In **Connections**, install any missing tools and sign in with the provider's own CLI. Refresh tools after installation. Windows may require restarting Maestro to see PATH changes. GitHub CLI is optional. Update checks and downloads use public HTTPS without sign-in.
 3. Open a trusted project. Open **Agent map** and choose a provider and reasoning effort on each node. Choose a model from the provider dropdown or use Provider default for CLI agents. Click the refresh icon beside the model to rediscover installed models. Effort support varies by model. Ollama uses port 11434. In **Connections → LM Studio → Server address**, paste a trusted HTTP or HTTPS URL, test it and choose **Save and connect**. This address is used for discovery and completions. Only servers that accept requests without an API key are supported for this connection. Direct API providers require their own keys. Model availability reflects what each service reports and an entry in the catalog does not guarantee chat compatibility.
 4. Try **Planning** first. For edits, select **Supervised**, describe one small change and choose the verification command. Install the project's own runtime and dependencies first. Selecting npm test also runs existing lint and build scripts. The manager assigns work to connected workers. Add an agent and customize its role for specialized work.
 5. Inspect context, proposed diffs, tests and the reviewer decision. Use **Checkpoints** to undo the newest batch if needed. Rejected or failed work may remain on disk. A failed isolated run may retain a worktree whose path is in the manager logs.
@@ -30,7 +40,7 @@ Start a message with `@Planner ` or another role name for a direct reply without
 - Session context is bounded and uses ranked files, task summaries and diffs. There is no shared provider cache. The first version supports small text edits and additions. It skips hidden, sensitive, linked, binary and large files. It does not support file deletion proposals. Scope the request narrowly. Large diffs block completion. Tests can have side effects outside the checkpoint.
 - Workers draft in parallel. Maestro combines their changes, checks for external modifications and writes centrally. A manager can request a shared isolated worktree for a clean Git checkout. Review ambiguous merges and keep separate backups.
 - Token and dollar thresholds use available reports between calls. They are approximate and can be exceeded. The sidebar displays five-hour and weekly percentages used from Codex account limits, Claude Code /usage and Antigravity usage. Hover over the bars for reset times. Quota checks run on launch, on focus, after provider usage events and run completion, every minute while visible, every 30 seconds during runs, and on manual refresh. Automatic checks are spaced at least ten seconds apart. Each bar updates when its provider responds. Provider reporting can lag. Missing readings show a dash. Click **All providers** to expand API and local connections. These use rolling reported token counts in Maestro, with optional personal targets under **Usage**. Only provider, token count and timestamp are kept for the rolling counters, encrypted locally and pruned on the next read after seven days. API rates are user-entered estimates. Stop all ends managed local work, but cannot recall requests already processed remotely.
-- The update button checks the latest GitHub release and verifies its SHA-256 asset digest through authenticated GitHub CLI. This does not provide publisher signing. A clean-machine installation, updates, every provider option and a comprehensive security review remain to be verified.
+- The updater checks the public GitHub release and validates both the installer size and SHA-256 digest. This does not provide publisher signing. Clean-machine installation and installer completion still require verification.
 
 ## Development
 

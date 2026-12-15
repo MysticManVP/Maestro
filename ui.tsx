@@ -1,3 +1,4 @@
+import { Action, Answer, ActivityPanel } from "./chat";
 import { useState as state, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -452,6 +453,7 @@ function ServerDialog({ base, close, saved }) {
   );
 }
 function App() {
+  const [pendingText, setPartial] = state<any>({});
   const [serverOpen, server] = state(false);
   const probeID = useRef(0);
 
@@ -532,6 +534,8 @@ function App() {
     [test, J] = state(""),
     [modal, L] = state(""),
     [version, U] = state(""),
+    [progress, setProgress] = state<number | null>(null),
+    [updateStatus, updateStatusSet] = state(""),
     [revision, Y] = state(0),
     [api, A] = state<any>({}),
     [probing, Z] = state(false);
@@ -573,7 +577,31 @@ function App() {
     const timer = setInterval(() => syncUsage(), 30000);
     return () => clearInterval(timer);
   }, [busy]);
-  const addChat = (m) => H((old) => [...old.slice(-150), m]);
+
+  const chatConsent = useRef("");
+  const began = useRef(0),
+    follow = useRef(true),
+    roster = useRef(team);
+  roster.current = team;
+  function inspect(id, tab) {
+    S(id);
+    T(tab);
+    showMap(true);
+  }
+  const addChat = (m) =>
+    H((old) => [
+      ...old.slice(-149),
+      {
+        ...m,
+        role:
+          roster.current.find((t) => t.id === m.id)?.role ||
+          m.agent?.role ||
+          "Maestro",
+        toRole: roster.current.find((t) => t.id === m.to)?.role,
+        elapsed: Date.now() - began.current,
+      },
+    ]);
+
   useEffect(() => {
     call("init").then((v) => {
       if (v) {
@@ -593,9 +621,28 @@ function App() {
         setQuotas((old) => ({ ...old, [e.provider]: e.windows }));
         return;
       }
+      if (type === "partial") {
+        setPartial((old) => ({ ...old, [id]: text }));
+        return;
+      }
+      if (type === "message" || type === "status")
+        setPartial((old) => {
+          if (!old[id]) return old;
+          let next = { ...old };
+          delete next[id];
+          return next;
+        });
+      if (type === "done") setPartial({});
       if (type === "usage") syncUsage();
       if (type === "recheck") probe(true);
-      if (type === "update") return U(text);
+      if (type === "download") return setProgress(e.percent);
+      if (type === "checkFailed")
+        return updateStatusSet("Could not reach GitHub. Try again later.");
+      if (type === "update") {
+        U(text);
+        updateStatusSet(text ? "Available · " + text : "You’re up to date.");
+        return;
+      }
       if (type === "done") {
         syncUsage();
         B(false);
@@ -620,7 +667,19 @@ function App() {
         return refresh();
       }
       if (type === "snapshot") return refresh();
-      if (type === "question") return Q((old) => [...old, e]);
+      if (type === "question") {
+        showMap(false);
+        return Q((old) => [...old, e]);
+      }
+      if (
+        type === "check" ||
+        type === "files" ||
+        type === "spawn" ||
+        (type === "diff" && text) ||
+        (type === "handoff" && text !== "Assigned" && text !== "Submitted")
+      )
+        addChat(e);
+
       if (type === "spawn") {
         C((c) => ({
           ...c,
@@ -650,6 +709,9 @@ function App() {
         if (type === "task") o.task = text;
         if (type === "status") {
           o.status = text;
+          o.activity = e.activity;
+          o.since = Date.now();
+          o.provider = e.provider;
           o.size = e.size || o.size;
         }
         if (type === "usage") {
@@ -671,8 +733,9 @@ function App() {
       });
   }, [cfg, ready]);
   useEffect(() => {
-    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [chat, page]);
+    if (feed.current && follow.current)
+      feed.current.scrollTop = feed.current.scrollHeight;
+  }, [chat, page, modal, q, pendingText]);
   const folder = async () => {
     let r = await call("folder");
     if (r) {
@@ -684,6 +747,7 @@ function App() {
     }
   };
   function reset() {
+    chatConsent.current = "";
     H([]);
     D({});
     K({});
@@ -704,10 +768,102 @@ function App() {
     if (v) I((o) => ({ ...o, ...v }));
     Z(false);
   }
+
+  const [choice, setChoice] = state(0),
+    [dismissed, dismiss] = state("");
+  const commands = [
+    ["/agents", "Open agent map"],
+    ["/usage", "See provider usage"],
+    ["/status", "Show current team and activity"],
+    ["/diff", "Inspect proposed changes"],
+    ["/clear", "Start a new session"],
+    ["/stop", "Stop the active run"],
+    ["/settings", "Open settings"],
+    ["/help", "List available commands"],
+  ];
+  const completions = (
+    msg.startsWith("@")
+      ? team.map((t) => [
+          "@" + t.role,
+          t.provider + " · " + (t.model || "default"),
+        ])
+      : commands
+  ).filter(
+    (x) =>
+      msg &&
+      msg !== dismissed &&
+      x[0].toLowerCase().startsWith(msg.toLowerCase()),
+  );
+  function choose(v) {
+    setChoice(0);
+    dismiss("");
+    input.current?.focus();
+    if (v.startsWith("@")) return M(v + " ");
+    M("");
+    if (v === "/agents") showMap(true);
+    if (v === "/settings") P("Settings");
+    if (v === "/usage") P("Usage");
+    if (v === "/clear")
+      busy ? E("Stop the run before clearing chat.") : reset();
+    if (v === "/stop" && busy) call("stop");
+    if (v === "/diff")
+      inspect(team.find((t) => stats[t.id]?.diff)?.id || a.id, "Diff");
+    if (v === "/help")
+      addChat({
+        type: "local",
+        text: commands.map((row) => row.join("  ")).join("\n"),
+      });
+    if (v === "/status")
+      addChat({
+        type: "local",
+        text: team
+          .map(
+            (t) =>
+              t.role +
+              " · " +
+              t.provider +
+              " · " +
+              (stats[t.id]?.status || "Idle"),
+          )
+          .join("\n"),
+      });
+  }
+  const directAgent =
+    team.find((t) =>
+      msg
+        .trimStart()
+        .toLowerCase()
+        .startsWith("@" + t.role.toLowerCase() + " "),
+    ) || (!info.root ? team[0] : null);
+  const chatScope =
+    directAgent && !info.root
+      ? JSON.stringify([
+          directAgent.id,
+          directAgent.provider,
+          directAgent.model,
+          info.lmBase,
+          info.global,
+        ])
+      : "";
+  useEffect(() => {
+    if (!inlinePending() && page === "Chat") input.current?.focus();
+    function inlinePending() {
+      return !!q || !!modal || mapOpen;
+    }
+  }, [q, modal, mapOpen, page]);
+  useEffect(() => {
+    document
+      .querySelector(".suggestMenu .active")
+      ?.scrollIntoView({ block: "nearest" });
+  }, [choice]);
   async function send() {
     if (!msg.trim()) return;
-    if (!info.root && !(await folder())) return;
+    if (msg.startsWith("/") && commands.some((c) => c[0] === msg.trim()))
+      return choose(msg.trim());
+    if (progress !== null) return E("Wait for the update to finish.");
+    follow.current = true;
     if (!busy) {
+      if (chatScope && chatConsent.current === chatScope) return start();
       L("Start");
       return;
     }
@@ -721,12 +877,15 @@ function App() {
       edges: edges.filter((e) => !e.target.startsWith("extra")),
     });
     L("");
+    chatConsent.current = chatScope;
+    began.current = Date.now();
+    follow.current = true;
     B(true);
     K({});
     P("Chat");
     addChat({ text: msg, from: "You" });
     call("run", {
-      goal: msg,
+      goal: msg.trimStart(),
       team: team.filter((t) => !t.id.startsWith("extra")),
       settings: { ...s, test },
       routes: edges,
@@ -791,6 +950,173 @@ function App() {
         },
       ]
     : edges;
+  const inline = page === "Chat" && !!(q || modal === "Start");
+  const decision = (q || modal) && (
+    <div className={inline ? "inlineDecision" : "shade"}>
+      <div key={q?.qid || modal} className="dialog">
+        {q ? (
+          <>
+            <small>
+              {team.find((t) => t.id === q.id)?.role || "Maestro"} · Input
+              needed
+            </small>
+            <h2>{q.text}</h2>
+            <pre>{q.details}</pre>
+            {q.choices.includes("Retry") && (
+              <div className="box">
+                <strong>Choose another model</strong>
+                <label>
+                  Provider
+                  <select
+                    value={fallback.provider}
+                    onChange={(e) =>
+                      setFallback({
+                        provider: e.target.value,
+                        model: "",
+                        effort: "",
+                      })
+                    }
+                  >
+                    {providers.map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </label>
+                <ModelPicker
+                  agent={fallback}
+                  info={info}
+                  probing={probing}
+                  refresh={probe}
+                  onChange={(model) => setFallback({ ...fallback, model })}
+                />
+                <button
+                  disabled={
+                    providers.indexOf(fallback.provider) >= 3 && !fallback.model
+                  }
+                  onClick={async () => {
+                    await call("switch", {
+                      ...fallback,
+                      id: q.id,
+                      price: 0,
+                    });
+                    update({
+                      team: team.map((t) =>
+                        t.id === q.id ? { ...t, ...fallback, price: 0 } : t,
+                      ),
+                    });
+                    call("answer", { id: q.qid, value: "Retry" });
+                    Q((old) => old.slice(1));
+                  }}
+                >
+                  Resume with {fallback.provider}
+                </button>
+              </div>
+            )}
+            <div className="row wrap">
+              {q.choices.map((x, i) => (
+                <button
+                  key={x}
+                  className={i ? "" : "primary"}
+                  onClick={() => {
+                    call("answer", { id: q.qid, value: x });
+                    Q((old) => old.slice(1));
+                  }}
+                >
+                  {x}
+                </button>
+              ))}
+              <button onClick={() => call("stop")}>Stop all</button>
+            </div>
+          </>
+        ) : modal === "Start" ? (
+          <>
+            <h2>
+              {info.root
+                ? "Start a " + s.mode.toLowerCase() + " run?"
+                : "Send a chat message?"}
+            </h2>
+            <p>
+              {info.root ||
+                "No project open. This conversation cannot edit files or run project commands."}
+            </p>
+            {team.some((t) => t.provider === "LM Studio") && (
+              <p>LM Studio server · {info.lmBase}</p>
+            )}
+            {info.root &&
+              s.mode !== "Planning" &&
+              team.some((t) => (t.mode || s.mode) === "Autonomous") && (
+                <p className="error">
+                  Autonomous access is enabled. Project scripts and generated
+                  code can run as your Windows user without further prompts.
+                  Only continue with trusted projects and tools.
+                </p>
+              )}
+            {info.root ? (
+              <>
+                <p>
+                  Selected project text, file names, recent chat and enabled
+                  memories may be sent to{" "}
+                  {Array.from(new Set(team.map((t) => t.provider))).join(", ")}.
+                  Open only trusted projects without secrets. Providers may
+                  retain history or bill usage.
+                </p>
+                <p>
+                  {team
+                    .map((t) => t.role + " · " + (t.mode || s.mode))
+                    .join(" / ")}
+                </p>
+              </>
+            ) : (
+              <p>
+                Send messages, recent chat and enabled global memories to{" "}
+                {directAgent?.role} on {directAgent?.provider} for this session?
+                Provider usage may be billed.
+              </p>
+            )}
+            {info.root && s.mode !== "Planning" && !directAgent && tests}
+            {test === "npm run test" && (
+              <p>Runs lint and build afterward when defined.</p>
+            )}
+            <div className="row">
+              <button onClick={() => L("")}>Cancel</button>
+              <button
+                className="primary"
+                disabled={
+                  !!info.root && !directAgent && !test && s.mode !== "Planning"
+                }
+                onClick={start}
+              >
+                {info.root ? "Start run" : "Send message"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h2>
+              {modal === "Undo"
+                ? "Restore the files in this checkpoint?"
+                : "Permanently delete all project checkpoints?"}
+            </h2>
+            <div className="row">
+              <button onClick={() => L("")}>Cancel</button>
+              <button
+                onClick={async () => {
+                  L("");
+                  await call(
+                    modal === "Undo" ? "rollback" : "clear",
+                    info.checkpoints[0].time,
+                  );
+                  refresh();
+                }}
+              >
+                Confirm
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
   return (
     <div className={"app " + (s.dark ? "dark" : "")}>
       <aside>
@@ -891,11 +1217,22 @@ function App() {
           {version && (
             <button
               className="primary"
-              disabled={busy}
-              onClick={() => call("update")}
+              disabled={busy || progress !== null}
+              onClick={async () => {
+                setProgress(0);
+                try {
+                  await call("update", version);
+                } finally {
+                  setProgress(null);
+                }
+              }}
             >
               <Download />
-              Update {version}
+              {progress === null
+                ? "Update " + version
+                : progress === 100
+                  ? "Verifying…"
+                  : "Downloading " + progress + "%"}
             </button>
           )}
           <select
@@ -925,38 +1262,67 @@ function App() {
           </button>
         )}
         {page === "Chat" ? (
-          <section className={"chat " + (!chat.length ? "empty" : "")}>
+          <section
+            className={"chat " + (!chat.length && !inline ? "empty" : "")}
+          >
             {chat.length ? (
-              <div className="feed" ref={feed}>
-                {chat.map((m, i) => (
-                  <div
-                    className={
-                      "entry " +
-                      (m.from === "You" ? "mine" : m.error ? "failed" : "")
-                    }
-                    key={i}
-                  >
-                    {m.from !== "You" && (
-                      <strong>
-                        {m.from ||
-                          team.find((x) => x.id === m.id)?.role ||
-                          "Maestro"}
-                      </strong>
-                    )}
-                    {m.text}
-                    {typeof m.lesson === "string" && (
-                      <button
-                        onClick={() => {
-                          G(false);
-                          N(m.lesson);
-                          P("Memory");
-                        }}
-                      >
-                        Save lesson
-                      </button>
-                    )}
+              <div
+                className="feed"
+                ref={feed}
+                role="log"
+                onScroll={(e) => {
+                  const f = e.currentTarget;
+                  follow.current =
+                    f.scrollHeight - f.scrollTop - f.clientHeight < 60;
+                }}
+              >
+                {chat.map((m, i) =>
+                  [
+                    "diff",
+                    "files",
+                    "check",
+                    "handoff",
+                    "spawn",
+                    "done",
+                  ].includes(m.type) ? (
+                    <Action key={i} m={m} inspect={inspect} />
+                  ) : (
+                    <div
+                      className={
+                        "entry " +
+                        (m.from === "You" ? "mine" : m.error ? "failed" : "")
+                      }
+                      key={i}
+                    >
+                      {m.from !== "You" && (
+                        <strong>{m.from || m.role || "Maestro"}</strong>
+                      )}
+                      {m.from === "You" ? m.text : <Answer text={m.text} />}
+                      {typeof m.lesson === "string" && (
+                        <button
+                          onClick={() => {
+                            G(false);
+                            N(m.lesson);
+                            P("Memory");
+                          }}
+                        >
+                          Save lesson
+                        </button>
+                      )}
+                    </div>
+                  ),
+                )}
+                {Object.entries(pendingText).map(([id, text]) => (
+                  <div key={id} className="entry">
+                    <strong>{team.find((t) => t.id === id)?.role}</strong>
+                    <Answer text={text} />
                   </div>
                 ))}
+                {modal === "Start" && <div className="entry mine">{msg}</div>}
+              </div>
+            ) : inline ? (
+              <div className="feed">
+                <div className="entry mine">{msg}</div>
               </div>
             ) : (
               <div className="welcome">
@@ -964,80 +1330,145 @@ function App() {
               </div>
             )}
             <div className="composerWrap">
-              <div className="compose">
-                <textarea
-                  aria-label="Message the team"
-                  ref={input}
-                  autoFocus
-                  rows={2}
-                  value={msg}
-                  onChange={(e) => M(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (
-                      !e.nativeEvent.isComposing &&
-                      e.key === "Enter" &&
-                      !e.shiftKey
-                    ) {
-                      e.preventDefault();
-                      send();
-                    }
-                  }}
-                  placeholder={
-                    busy
-                      ? "Send guidance for the next step…"
-                      : "Message the team or @mention an agent…"
-                  }
+              {busy && (
+                <ActivityPanel
+                  team={team}
+                  stats={stats}
+                  tasks={tasks}
+                  started={began.current}
+                  inspect={inspect}
+                  stop={() => call("stop")}
                 />
-                <div className="composeActions">
-                  <button
-                    className="choose"
-                    disabled={busy}
-                    onClick={folder}
-                    title={info.root || "Open project"}
-                  >
-                    <FolderOpen />
-                    <span className="grow">
-                      {info.root?.split("\\").pop() || "Open project"}
-                    </span>
-                    <ChevronDown />
-                  </button>
-                  <label className="mention">
-                    <Users /> Mention
-                    <select
-                      aria-label="Mention an agent"
-                      value=""
-                      onChange={(e) => {
-                        M(
-                          "@" +
-                            e.target.value +
-                            " " +
-                            msg.replace(/^@[^ ]+ /, ""),
-                        );
-                        input.current?.focus();
-                      }}
-                    >
-                      <option value="" disabled>
-                        Message an agent
-                      </option>
-                      {team.map((t) => (
-                        <option key={t.id}>{t.role}</option>
+              )}
+              {decision && inline && decision}
+              {!inline && (
+                <div className="compose">
+                  {!!completions.length && (
+                    <div className="suggestMenu">
+                      {completions.map(([v, desc], i) => (
+                        <button
+                          key={i}
+                          className={i === choice ? "active" : ""}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => choose(v)}
+                        >
+                          {v}
+                          <span>{desc}</span>
+                        </button>
                       ))}
-                    </select>
-                  </label>
-                  <div className="spacer" />
-                  {!!total && <small>{total.toLocaleString()} tokens</small>}
-                  <button
-                    className="primary"
-                    title="Send message"
-                    aria-label="Send message"
-                    onClick={send}
-                    disabled={!msg.trim()}
-                  >
-                    <ArrowUp />
-                  </button>
+                    </div>
+                  )}
+                  <textarea
+                    aria-label="Message the team"
+                    ref={input}
+                    autoFocus
+                    rows={2}
+                    value={msg}
+                    onChange={(e) => {
+                      M(e.target.value);
+                      setChoice(0);
+                      dismiss("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
+                      if (completions.length && !e.shiftKey) {
+                        if (e.key === "Escape") {
+                          dismiss(msg);
+                          return;
+                        }
+                        if (["ArrowDown", "ArrowUp"].includes(e.key)) {
+                          e.preventDefault();
+                          setChoice(
+                            (choice +
+                              (e.key === "ArrowDown" ? 1 : -1) +
+                              completions.length) %
+                              completions.length,
+                          );
+                          return;
+                        }
+                        if (e.key === "Tab" || e.key === "Enter") {
+                          e.preventDefault();
+                          choose((completions[choice] || completions[0])[0]);
+                          return;
+                        }
+                      }
+                      if (e.key === "Escape" && busy) {
+                        call("stop");
+                        return;
+                      }
+                      if (e.key === "ArrowUp" && !msg) {
+                        M(
+                          [...chat].reverse().find((m) => m.from === "You")
+                            ?.text || "",
+                        );
+                        return;
+                      }
+                      if (
+                        !e.nativeEvent.isComposing &&
+                        e.key === "Enter" &&
+                        !e.shiftKey
+                      ) {
+                        e.preventDefault();
+                        send();
+                      }
+                    }}
+                    placeholder={
+                      busy
+                        ? "Send guidance for the next step…"
+                        : "Message the team or @mention an agent…"
+                    }
+                  />
+                  <div className="composeActions">
+                    <button
+                      className="choose"
+                      disabled={busy}
+                      onClick={folder}
+                      title={info.root || "Open project"}
+                    >
+                      <FolderOpen />
+                      <span className="grow">
+                        {info.root?.split("\\").pop() || "Open project"}
+                      </span>
+                      <ChevronDown />
+                    </button>
+                    <label className="mention">
+                      <Users /> Mention
+                      <select
+                        aria-label="Mention an agent"
+                        value=""
+                        onChange={(e) => {
+                          M(
+                            "@" +
+                              e.target.value +
+                              " " +
+                              msg.replace(/^@[^ ]+ /, ""),
+                          );
+                          input.current?.focus();
+                        }}
+                      >
+                        <option value="" disabled>
+                          Message an agent
+                        </option>
+                        {team.map((t) => (
+                          <option key={t.id}>{t.role}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="spacer" />
+                    {!!total && <small>{total.toLocaleString()} tokens</small>}
+                    <button
+                      className="primary"
+                      title="Send message"
+                      aria-label="Send message"
+                      onClick={send}
+                      disabled={!msg.trim()}
+                    >
+                      <ArrowUp />
+                    </button>
+                  </div>
                 </div>
-              </div>
-              {!chat.length ? (
+              )}
+              {inline ? null : !chat.length ? (
                 <div className="suggestions">
                   {[
                     [ClipboardList, "Plan a feature", "@Planner Help me plan "],
@@ -1059,15 +1490,8 @@ function App() {
               ) : (
                 <div className="runState">
                   {busy
-                    ? team
-                        .filter(
-                          (t) =>
-                            stats[t.id]?.status === "Working" ||
-                            stats[t.id]?.status === "Testing",
-                        )
-                        .map((t) => t.role + " · " + stats[t.id].status)
-                        .join("   ") || "Coordinating…"
-                    : "Shift + Enter for a new line"}
+                    ? "Esc to interrupt · Enter to send guidance"
+                    : "/ for commands · @ for agents · Shift + Enter for a new line"}
                 </div>
               )}
             </div>
@@ -1475,7 +1899,7 @@ function App() {
                           <div className="grow">
                             <strong>
                               {name === "GitHub"
-                                ? "GitHub CLI"
+                                ? "GitHub CLI (optional)"
                                 : name === "Claude"
                                   ? "Claude Code"
                                   : name}
@@ -1633,12 +2057,27 @@ function App() {
                     </p>
                   </div>
                   <p>
-                    Maestro {info.version} · Updates require GitHub CLI access
-                    to the private repository.
+                    Maestro {info.version} · Updates download directly from
+                    public GitHub Releases. No account required.
                   </p>
-                  <button onClick={() => call("open", "Releases")}>
-                    View releases <ArrowUpRight />
-                  </button>
+                  <div className="row wrap">
+                    <button
+                      disabled={
+                        progress !== null || updateStatus === "Checking…"
+                      }
+                      onClick={async () => {
+                        updateStatusSet("Checking…");
+                        if ((await call("checkUpdate")) === undefined)
+                          updateStatusSet("Check failed. Try again later.");
+                      }}
+                    >
+                      Check for updates
+                    </button>
+                    <button onClick={() => call("open", "Releases")}>
+                      View releases <ArrowUpRight />
+                    </button>
+                    <small role="status">{updateStatus}</small>
+                  </div>
                 </>
               )}
             </div>
@@ -1848,150 +2287,7 @@ function App() {
           </div>
         </AgentMap>
       )}
-      {(q || modal) && (
-        <div className="shade">
-          <div className="dialog">
-            {q ? (
-              <>
-                <h2>{q.text}</h2>
-                <pre>{q.details}</pre>
-                {q.choices.includes("Retry") && (
-                  <div className="box">
-                    <strong>Choose another model</strong>
-                    <label>
-                      Provider
-                      <select
-                        value={fallback.provider}
-                        onChange={(e) =>
-                          setFallback({
-                            provider: e.target.value,
-                            model: "",
-                            effort: "",
-                          })
-                        }
-                      >
-                        {providers.map((x) => (
-                          <option key={x}>{x}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <ModelPicker
-                      agent={fallback}
-                      info={info}
-                      probing={probing}
-                      refresh={probe}
-                      onChange={(model) => setFallback({ ...fallback, model })}
-                    />
-                    <button
-                      disabled={
-                        providers.indexOf(fallback.provider) >= 3 &&
-                        !fallback.model
-                      }
-                      onClick={async () => {
-                        await call("switch", {
-                          ...fallback,
-                          id: q.id,
-                          price: 0,
-                        });
-                        update({
-                          team: team.map((t) =>
-                            t.id === q.id ? { ...t, ...fallback, price: 0 } : t,
-                          ),
-                        });
-                        call("answer", { id: q.qid, value: "Retry" });
-                        Q((old) => old.slice(1));
-                      }}
-                    >
-                      Resume with {fallback.provider}
-                    </button>
-                  </div>
-                )}
-                <div className="row wrap">
-                  {q.choices.map((x, i) => (
-                    <button
-                      key={x}
-                      className={i ? "" : "primary"}
-                      onClick={() => {
-                        call("answer", { id: q.qid, value: x });
-                        Q((old) => old.slice(1));
-                      }}
-                    >
-                      {x}
-                    </button>
-                  ))}
-                  <button onClick={() => call("stop")}>Stop all</button>
-                </div>
-              </>
-            ) : modal === "Start" ? (
-              <>
-                <h2>Start a {s.mode.toLowerCase()} run?</h2>
-                <p>{info.root}</p>
-                {team.some((t) => t.provider === "LM Studio") && (
-                  <p>LM Studio server · {info.lmBase}</p>
-                )}
-                {s.mode !== "Planning" &&
-                  team.some((t) => (t.mode || s.mode) === "Autonomous") && (
-                    <p className="error">
-                      Autonomous access is enabled. Project scripts and
-                      generated code can run as your Windows user without
-                      further prompts. Only continue with trusted projects and
-                      tools.
-                    </p>
-                  )}
-                <p>
-                  Selected project text, file names, recent chat and enabled
-                  memories may be sent to{" "}
-                  {Array.from(new Set(team.map((t) => t.provider))).join(", ")}.
-                  Open only trusted projects without secrets. Providers may
-                  retain history or bill usage.
-                </p>
-                <p>
-                  {team
-                    .map((t) => t.role + " · " + (t.mode || s.mode))
-                    .join(" / ")}
-                </p>
-                {s.mode !== "Planning" && tests}
-                {test === "npm run test" && (
-                  <p>Runs lint and build afterward when defined.</p>
-                )}
-                <div className="row">
-                  <button onClick={() => L("")}>Cancel</button>
-                  <button
-                    className="primary"
-                    disabled={!test && s.mode !== "Planning"}
-                    onClick={start}
-                  >
-                    Start run
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <h2>
-                  {modal === "Undo"
-                    ? "Restore the files in this checkpoint?"
-                    : "Permanently delete all project checkpoints?"}
-                </h2>
-                <div className="row">
-                  <button onClick={() => L("")}>Cancel</button>
-                  <button
-                    onClick={async () => {
-                      L("");
-                      await call(
-                        modal === "Undo" ? "rollback" : "clear",
-                        info.checkpoints[0].time,
-                      );
-                      refresh();
-                    }}
-                  >
-                    Confirm
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      {!inline && decision}
     </div>
   );
 }

@@ -78,7 +78,7 @@ function exec(
           over = true;
           kill();
         }
-        report(d.slice(-2400), s);
+        report(d, s);
       });
     child.on("close", (code) => {
       signal?.removeEventListener("abort", kill);
@@ -149,6 +149,7 @@ async function invoke(
   log,
   getKey,
   lmBase = "http://127.0.0.1:1234/v1",
+  partial = () => {},
 ) {
   let p = a.provider,
     m = a.model?.trim(),
@@ -225,6 +226,7 @@ async function invoke(
       p === "Claude"
         ? [
             "-p",
+            "--include-partial-messages",
             "--no-session-persistence",
             "--tools",
             "",
@@ -250,6 +252,9 @@ async function invoke(
   const env = toolEnv("agent");
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maestro-"));
   try {
+    let pending = "",
+      streamed = "",
+      last = "";
     const output = await exec(
       bins[p],
       args,
@@ -263,13 +268,32 @@ async function invoke(
         : prompt,
       (d, s) => {
         if (s === "stderr") log(d);
-        else
-          for (let l of d.split("\n")) {
+        else {
+          const lines = (pending + d).split("\n");
+          pending = lines.pop();
+          for (let l of lines) {
             try {
               let e = JSON.parse(l);
+              if (e.type === "stream_event") {
+                const delta = e.event?.delta;
+                if (
+                  delta?.type === "text_delta" &&
+                  typeof delta.text === "string" &&
+                  streamed.length < 50000
+                ) {
+                  streamed += delta.text;
+                  const summary = summaryPrefix(streamed);
+                  if (summary && summary !== last) {
+                    partial(summary);
+                    last = summary;
+                  }
+                }
+                continue;
+              }
               if (e.type) log(e.type + " " + (e.item?.type || ""));
             } catch {}
           }
+        }
       },
       env,
     );
@@ -280,4 +304,30 @@ async function invoke(
     } catch {}
   }
 }
-module.exports = { invoke, bins, exec, detect, jsonBody, parseResponse };
+// Only display a leading summary string. Keep edits and private provider events out of chat.
+function summaryPrefix(source) {
+  const prefix = source.match(/^\s*\{\s*"summary"\s*:\s*"/);
+  if (!prefix) return "";
+  let rest = source.slice(prefix[0].length);
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === "\\") i++;
+    else if (rest[i] === '"') {
+      rest = rest.slice(0, i);
+      break;
+    }
+  }
+  try {
+    return JSON.parse('"' + rest + '"');
+  } catch {
+    return "";
+  }
+}
+module.exports = {
+  summaryPrefix,
+  invoke,
+  bins,
+  exec,
+  detect,
+  jsonBody,
+  parseResponse,
+};

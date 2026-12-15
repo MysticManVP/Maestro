@@ -11,9 +11,8 @@ const { DatabaseSync } = require("node:sqlite"),
   fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os"),
-  crypto = require("node:crypto"),
   { spawn } = require("node:child_process");
-const { detect, bins, exec } = require("./providers"),
+const { detect, bins } = require("./providers"),
   { Run } = require("./engine"),
   w = require("./workspace");
 let win,
@@ -21,15 +20,18 @@ let win,
   root = "",
   run,
   update;
-const repo = "vijaypenmetsa2/Maestro",
-  smoke =
-    process.argv.includes("--maestro-self-test") ||
-    (!app.isPackaged && process.env.MAESTRO_SMOKE);
+const { repo, latest, download } = require("./updater");
+const smoke =
+  process.argv.includes("--maestro-self-test") ||
+  (!app.isPackaged && process.env.MAESTRO_SMOKE);
 if (smoke)
   app.setPath(
     "userData",
     fs.mkdtempSync(path.join(os.tmpdir(), "MaestroTest-")),
   );
+const testUpdate =
+  smoke && !app.isPackaged && process.env.MAESTRO_UPDATE_TEST === "1";
+let checkedDownload = false;
 const livePreview =
   smoke && !app.isPackaged && process.env.MAESTRO_LIVE_TEST === "1";
 const save = (key, value) =>
@@ -66,31 +68,23 @@ const links = {
   "LM Studio": "https://lmstudio.ai/download",
   Releases: "https://github.com/" + repo + "/releases",
 };
-async function checkUpdate() {
-  if (!bins.GitHub) return;
-  try {
-    let r = JSON.parse(
-      await exec(
-        bins.GitHub,
-        ["api", "repos/" + repo + "/releases/latest"],
-        os.homedir(),
-        AbortSignal.timeout(12000),
-      ),
-    );
-    let a = r.assets.find((x) => x.name === "Maestro-Windows-x64.exe");
-    if (
-      /^v\d+\.\d+\.\d+$/.test(r.tag_name) &&
-      r.tag_name
-        .slice(1)
-        .localeCompare(app.getVersion(), undefined, { numeric: true }) > 0 &&
-      /^sha256:[a-f0-9]{64}$/.test(a?.digest)
-    ) {
-      update = { tag: r.tag_name, digest: a.digest };
-      send({ type: "update", text: update.tag });
-    }
-  } catch {}
-}
 
+let finishSmoke;
+let checking,
+  installing = false;
+function checkUpdate() {
+  if (installing) return;
+  checking ??= latest(testUpdate ? "0.1.3" : app.getVersion())
+    .then((r) => {
+      update = r;
+      send({ type: "update", text: r?.tag || "" });
+      return r?.tag || "";
+    })
+    .finally(() => {
+      checking = null;
+    });
+  return checking;
+}
 const { readQuotas, rolling } = require("./quotas");
 const {
   connections,
@@ -229,8 +223,8 @@ async function handle(method, d) {
       run?.notes.push(d);
       break;
     case "run": {
-      if (!root || run)
-        throw Error("Choose a folder and finish any active run first");
+      if (installing) throw Error("Update in progress");
+      if (run) throw Error("Choose a folder and finish any active run first");
       const modes = ["Supervised", "Manual", "Planning", "Autonomous"];
       if (
         !modes.includes(d.settings.mode) ||
@@ -241,6 +235,17 @@ async function handle(method, d) {
         throw Error("Invalid team or permission mode");
       let { global, local } = project();
       run = new Run({
+        ...(smoke
+          ? {
+              call: async () => {
+                if (d.goal.startsWith("Implement the search"))
+                  await new Promise((resolve) => {
+                    finishSmoke = resolve;
+                  });
+                return { body: { summary: "Test reply" } };
+              },
+            }
+          : {}),
         goal: d.goal,
         team: d.team,
         settings: d.settings,
@@ -295,39 +300,29 @@ async function handle(method, d) {
         });
       break;
     }
+
+    case "checkUpdate":
+      return checkUpdate();
     case "update": {
-      if (!update || run) throw Error("Finish the active run first");
-      let folder = fs.mkdtempSync(path.join(os.tmpdir(), "MaestroUpdate-")),
-        file = path.join(folder, "Maestro-Windows-x64.exe");
-      await exec(
-        bins.GitHub,
-        [
-          "release",
-          "download",
-          update.tag,
-          "-R",
-          repo,
-          "-p",
-          "Maestro-Windows-x64.exe",
-          "-D",
-          folder,
-        ],
-        folder,
-        AbortSignal.timeout(240000),
-      );
-      if (
-        "sha256:" +
-          crypto
-            .createHash("sha256")
-            .update(fs.readFileSync(file))
-            .digest("hex") !==
-        update.digest
-      )
-        throw Error("Update integrity check failed");
-      if (run) throw Error("Finish the active run first");
-      let err = await shell.openPath(file);
-      if (err) throw Error(err);
-      app.quit();
+      if (installing || run) throw Error("Finish the active operation first.");
+      if (!update || d !== update.tag) throw Error("Check for updates again.");
+      installing = true;
+      try {
+        const file = await download(update, (percent) =>
+          send({ type: "download", percent }),
+        );
+        if (smoke) {
+          checkedDownload = true;
+          fs.unlinkSync(file);
+          fs.rmdirSync(path.dirname(file));
+          return;
+        }
+        const error = await shell.openPath(file);
+        if (error) throw Error(error);
+        app.quit();
+      } finally {
+        installing = false;
+      }
       break;
     }
   }
@@ -376,7 +371,10 @@ app.whenReady().then(() => {
   win.loadFile(path.join(__dirname, "index.html"));
   win.webContents.on("did-finish-load", async () => {
     if (!smoke) {
-      setTimeout(checkUpdate, 3000);
+      const check = () =>
+        checkUpdate()?.catch(() => send({ type: "checkFailed" }));
+      setTimeout(check, 3000);
+      setInterval(check, 6 * 60 * 60 * 1000).unref();
       return;
     }
     try {
@@ -477,7 +475,7 @@ app.whenReady().then(() => {
       }
       if (!app.isPackaged && !livePreview)
         fs.writeFileSync(
-          "map.png",
+          "map-test.png",
           (await win.webContents.capturePage()).toPNG(),
         );
       await js('document.querySelector(".closeMap").click()');
@@ -573,6 +571,122 @@ app.whenReady().then(() => {
           await js('document.querySelector(".theme button").click()');
         }
         await new Promise((r) => setTimeout(r, 150));
+      }
+      // Exercise the real composer and approval UI without sending a model prompt.
+      const typeMessage = async (text) => {
+        await js(
+          '(()=>{const el=document.querySelector(".compose textarea");Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(el,' +
+            JSON.stringify(text) +
+            ');el.dispatchEvent(new Event("input",{bubbles:true}))})()',
+        );
+        await wait(100);
+      };
+      await typeMessage("/ag");
+      if (
+        !(await js(
+          'document.querySelector(".suggestMenu button")?.innerText.includes("/agents")',
+        ))
+      )
+        throw Error("Command suggestions failed");
+      await typeMessage("@Worker");
+      if (
+        !(await js(
+          'document.querySelectorAll(".suggestMenu button").length===3',
+        ))
+      )
+        throw Error("Mention suggestions failed");
+      await typeMessage(
+        "How would you split work on a search filter and its tests?",
+      );
+      await js('document.querySelector(".composeActions .primary").click()');
+      await wait(180);
+      await js(
+        'document.querySelector(".inlineDecision button.primary").click()',
+      );
+      await wait(350);
+      if (
+        !(await js(
+          'document.querySelector(".feed")?.innerText.includes("Test reply")',
+        ))
+      )
+        throw Error("Chat-only response failed");
+      // Use synthetic run events to test the transcript without external tools.
+      await typeMessage(
+        "Implement the search filter and cover the edge cases.",
+      );
+      await js('document.querySelector(".composeActions .primary").click()');
+      await wait(250);
+      send({
+        type: "question",
+        id: "3",
+        text: "Approve changes?",
+        details: "Search",
+        qid: 999,
+        choices: ["Approve", "Stop"],
+      });
+      await wait(150);
+      await js('document.querySelector(".inlineDecision .primary").click()');
+      await wait(150);
+      send({
+        type: "message",
+        id: "1",
+        text: "I’ll split the work into two tasks so the filter and its tests can proceed in parallel.",
+      });
+      for (const [id, title] of [
+        ["3", "Implement case-insensitive filtering"],
+        ["4", "Cover empty input and mixed case"],
+      ]) {
+        send({ type: "task", id, key: id, text: title, stage: "Active" });
+        send({ type: "status", id, text: "Working", activity: title });
+      }
+      await wait(150);
+      if (
+        !(await js(
+          'document.querySelector(".liveTitle")?.innerText.includes("2 subagents working")',
+        ))
+      )
+        throw Error("Wrong active count");
+      await js('document.querySelector(".liveTitle").click()');
+      await wait(400);
+      if (!app.isPackaged && !livePreview)
+        fs.writeFileSync(
+          "chat-test.png",
+          (await win.webContents.capturePage()).toPNG(),
+        );
+      send({ type: "status", id: "3", text: "Ready" });
+      send({
+        type: "diff",
+        id: "3",
+        text: "--- search.ts\n+++ search.ts\n+const query = input.trim()",
+      });
+      await wait(180);
+      if (
+        !(await js(
+          'document.querySelector(".liveTitle")?.innerText.includes("1 subagent working") && !!document.querySelector(".changes")',
+        ))
+      )
+        throw Error("Activity or diff missing");
+      finishSmoke();
+      await wait(220);
+      if (await js('!!document.querySelector(".liveTitle")'))
+        throw Error("Activity still running");
+
+      if (testUpdate) {
+        delete process.env.GH_TOKEN;
+        delete process.env.GITHUB_TOKEN;
+        process.env.PATH = "";
+        bins.GitHub = null;
+        await checkUpdate();
+        await wait(200);
+        await js('document.querySelector("header .primary").click()');
+        for (let i = 0; i < 240 && !checkedDownload; i++) await wait(500);
+        if (!checkedDownload) throw Error("Anonymous update button failed");
+        console.log(
+          "Anonymous update button verified " +
+            update.tag +
+            " with " +
+            update.digest,
+        );
       }
       app.exit(0);
     } catch (e) {

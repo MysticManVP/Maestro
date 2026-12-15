@@ -347,3 +347,105 @@ test("changing provider during a supervised file approval requires a new decisio
   await assert.rejects(r.execute(), /Stopped/);
   assert.match(approvals[1], /replacement/);
 });
+
+const { latest, download } = require("./updater");
+const { createHash } = require("node:crypto");
+const bytes = Buffer.from("inert test payload");
+const candidate = {
+  tag: "v0.1.10",
+  size: bytes.length,
+  digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+};
+test("public updater checks version and stable release without authentication", async () => {
+  const request = async (url, opts) => {
+    assert.equal(opts.credentials, "omit");
+    assert.ok(!opts.headers.Authorization);
+    return Response.json({
+      tag_name: candidate.tag,
+      assets: [
+        { ...candidate, state: "uploaded", name: "Maestro-Windows-x64.exe" },
+      ],
+    });
+  };
+  assert.deepEqual(await latest("0.1.9", request), candidate);
+  assert.equal(await latest("0.1.10", request), null);
+  assert.equal(await latest("0.2.0", request), null);
+  assert.equal(
+    await latest("0.1.9", () =>
+      Response.json({ tag_name: candidate.tag, prerelease: true }),
+    ),
+    null,
+  );
+  await assert.rejects(
+    latest("0.1.9", () =>
+      Response.json({ tag_name: candidate.tag, assets: [] }),
+    ),
+    /verifiable/,
+  );
+});
+test("updater streams verified public release assets, blocks mismatches and offsite redirects", async () => {
+  const progress = [];
+  const fixture = (url, options) => {
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.redirect, "manual");
+    return url.host === "github.com"
+      ? Response.redirect("https://release-assets.githubusercontent.com/file")
+      : new Response(bytes);
+  };
+  const file = await download(candidate, (p) => progress.push(p), fixture);
+  try {
+    assert.deepEqual(fs.readFileSync(file), bytes);
+    assert.equal(progress.at(-1), 100);
+  } finally {
+    fs.unlinkSync(file);
+    fs.rmdirSync(path.dirname(file));
+  }
+  await assert.rejects(
+    download({ ...candidate, digest: "bad" }, () => {}, fixture),
+    /verification failed/,
+  );
+  await assert.rejects(
+    download(
+      candidate,
+      () => {},
+      () => Response.redirect("https://example.org/file"),
+    ),
+    /Unexpected update server/,
+  );
+});
+test("chat without a folder replies directly and never schedules project work", async () => {
+  let roles = [];
+  let { r } = harness({
+    root: "",
+    call: async (a) => {
+      roles.push(a.role);
+      return { body: { summary: "answer" } };
+    },
+  });
+  assert.equal(await r.execute(), "Reply received");
+  assert.deepEqual(roles, ["Manager"]);
+});
+test("agent activity distinguishes workers, waits and completed checks", async () => {
+  const { events, r } = harness();
+  await r.execute();
+  assert.ok(
+    events.some(
+      (e) => e.id === "3" && e.type === "status" && e.activity === "Fix",
+    ),
+  );
+  assert.ok(
+    events.some(
+      (e) => e.id === "3" && e.type === "status" && e.text === "Ready",
+    ),
+  );
+  assert.ok(
+    events.some((e) => e.type === "files" && e.files[0] === "value.txt"),
+  );
+});
+
+test("live text contains only the leading assistant summary", () => {
+  const { summaryPrefix } = require("./providers");
+  assert.equal(summaryPrefix('{"summary":"Working on it'), "Working on it");
+  assert.equal(summaryPrefix('{"summary":"Done","edits":[{}]}'), "Done");
+  assert.equal(summaryPrefix('{"other":"hidden"}'), "");
+});

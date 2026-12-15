@@ -132,7 +132,7 @@ function codex(cwd, env, catalog = false) {
     send({
       id: 1,
       method: "initialize",
-      params: { clientInfo: { name: "maestro", version: "0.1.3" } },
+      params: { clientInfo: { name: "maestro", version: "0.1.5" } },
     });
   });
 }
