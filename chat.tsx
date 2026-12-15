@@ -154,7 +154,7 @@ export function Action({ m, inspect, output }) {
           <b>{m.text}</b>
           <code className="grow">{m.detail?.split("\n")[0]}</code>
           <small>
-            {m.role} · {m.status}
+            {m.status === "running" ? "Running" : m.role + " · " + m.status}
           </small>
           <ChevronRight />
         </summary>
@@ -251,7 +251,7 @@ export function ActivityPanel({ team, stats, tasks, started, inspect, stop }) {
       </div>
       {!open && workers.length === 1 && (
         <button className="current" onClick={() => toggle(true)}>
-          {workers[0].role} · {stats[workers[0].id].activity}
+          {stats[workers[0].id].activity}
         </button>
       )}
       {open && (
@@ -291,5 +291,120 @@ export function ActivityPanel({ team, stats, tasks, started, inspect, stop }) {
         </div>
       )}
     </div>
+  );
+}
+
+function Details({ items, live, stats, inspect, lesson }) {
+  const [open, toggle] = useState(false);
+  const tools = items.filter((m) => m.type === "tool");
+  const running = tools.filter((m) => m.status === "running");
+  const files = new Set(
+    items.filter((m) => m.type === "files").flatMap((m) => m.files || []),
+  );
+  const tests = items.filter((m) => m.type === "check").at(-1);
+  const label = [
+    tools.length
+      ? tools.length + " tool " + (tools.length === 1 ? "call" : "calls")
+      : "Work details",
+    files.size
+      ? files.size + " " + (files.size === 1 ? "file" : "files") + " changed"
+      : "",
+    tests?.text,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div className="workLog">
+      <button
+        className="workToggle"
+        aria-expanded={open}
+        onClick={() => toggle(!open)}
+      >
+        <ChevronRight className={open ? "rotated" : ""} size={14} />
+        {label}
+      </button>
+      {(open ? items : running).map((m, i) => {
+        const key = m.key || i;
+        if (["message", "partial", "route"].includes(m.type))
+          return (
+            <div key={key} className="report">
+              <strong>{m.role}</strong>
+              <Answer text={m.text} />
+              {!!m.lesson && typeof m.lesson === "string" && (
+                <button onClick={() => lesson(m.lesson)}>Save lesson</button>
+              )}
+            </div>
+          );
+        return (
+          <Action
+            key={key}
+            m={m}
+            inspect={inspect}
+            output={
+              m.key && m.key === stats[m.id]?.command ? stats[m.id].output : ""
+            }
+          />
+        );
+      })}
+      {!open && live && !running.length && tools.length > 0 && (
+        <div className="lastTool">
+          {tools.at(-1).text} · {tools.at(-1).detail?.split("\n")[0]}
+        </div>
+      )}
+    </div>
+  );
+}
+export function Conversation({ rows, pending, stats, inspect, busy, lesson }) {
+  const internal = pending.filter((m) => !m.reply);
+  const visible = pending.filter((m) => m.reply);
+  const content = rows.slice();
+  if (internal.length) {
+    const last = content.at(-1);
+    if (last?.type === "work")
+      content[content.length - 1] = {
+        ...last,
+        items: [...last.items, ...internal],
+      };
+    else content.push({ type: "work", items: internal });
+  }
+  return (
+    <>
+      {[...content, ...visible].map((m, i) => {
+        if (m.type === "work")
+          return (
+            <Details
+              key={i}
+              items={m.items}
+              live={busy && i === content.length - 1 && !visible.length}
+              stats={stats}
+              inspect={inspect}
+              lesson={lesson}
+            />
+          );
+        if (m.type === "done")
+          return (
+            <div key={i} className="entry failed">
+              {m.text}
+            </div>
+          );
+        if (m.from === "You")
+          return (
+            <div key={i} className="entry mine">
+              {m.text}
+            </div>
+          );
+        return (
+          <div key={i} className="entry assistantReply">
+            <Answer text={m.text} />
+            {!!m.lesson && typeof m.lesson === "string" && (
+              <details className="replyOptions">
+                <summary aria-label="Reply options">•••</summary>
+                <button onClick={() => lesson(m.lesson)}>Save lesson</button>
+              </details>
+            )}
+          </div>
+        );
+      })}
+    </>
   );
 }

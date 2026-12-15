@@ -704,6 +704,13 @@ app.whenReady().then(() => {
         id: "1",
         text: "I’ll split the work into two tasks so the filter and its tests can proceed in parallel.",
       });
+      send({ type: "handoff", id: "1", to: "0", text: "Plan sent" });
+      send({
+        type: "message",
+        id: "4",
+        text: "Private progress report",
+        lesson: "Test lesson",
+      });
       for (const [id, title] of [
         ["3", "Implement case-insensitive filtering"],
         ["4", "Cover empty input and mixed case"],
@@ -732,7 +739,22 @@ app.whenReady().then(() => {
         ))
       )
         throw Error("Wrong active count");
-      await js('document.querySelector(".liveTitle").click()');
+      if (
+        !(await js(
+          '!/(Private progress report|Plan sent|Save lesson|I’ll split)/.test(document.querySelector(".feed").innerText)',
+        ))
+      )
+        throw Error("Team reports leaked into chat");
+      await js('document.querySelector(".workToggle").click()');
+      await wait(100);
+      if (
+        !(await js(
+          'document.querySelector(".feed").innerText.includes("Private progress report")',
+        ))
+      )
+        throw Error("Work details missing");
+      await js('document.querySelector(".workToggle").click()');
+
       await wait(400);
       if (!app.isPackaged && !livePreview)
         fs.writeFileSync(
@@ -752,11 +774,18 @@ app.whenReady().then(() => {
         ))
       )
         throw Error("Activity or diff missing");
+      send({ type: "status", id: "4", text: "Ready" });
       finishSmoke();
       await wait(220);
       if (await js('!!document.querySelector(".liveTitle")'))
         throw Error("Activity still running");
 
+      if (
+        !(await js(
+          'document.querySelectorAll(".assistantReply").length===2&&!/(Plan sent|Reply received|Private progress report|Save lesson)/.test(document.querySelector(".feed").innerText)',
+        ))
+      )
+        throw Error("Expected one reply per turn");
       await js('document.querySelector(".newChat").click()');
       await wait(150);
       if (

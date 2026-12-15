@@ -1364,3 +1364,54 @@ header select {
     padding-bottom: 8px;
   }
 }
+
+.workLog {
+  margin: 8px 0 12px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.workToggle,
+.replyOptions summary {
+  background: none;
+  border: none;
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 450;
+  padding: 4px 0;
+  white-space: normal;
+  text-align: left;
+  list-style: none;
+}
+.workToggle:hover,
+.replyOptions summary:hover {
+  color: var(--ink);
+}
+.workToggle svg {
+  transition: transform 0.15s;
+}
+.report {
+  margin: 10px 0 10px 7px;
+  border-left: 2px solid var(--line);
+  padding: 4px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.report strong {
+  color: var(--ink);
+}
+.lastTool {
+  padding: 5px 0 5px 21px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.replyOptions summary {
+  width: 32px;
+  letter-spacing: 2px;
+}
+.chat .assistantReply {
+  margin: 12px 0 26px;
+  font-size: 15px;
+  line-height: 1.68;
+}

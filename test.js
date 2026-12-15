@@ -578,3 +578,69 @@ test("project tool rows track file work from start through completion", async ()
     if (name === "Read") assert.match(rows[1].detail, /value.txt/);
   }
 });
+
+const { transcript } = require("./transcript");
+test("a completed team turn shows one verified reply", async () => {
+  const { r, events } = harness();
+  await r.execute();
+  const rows = transcript(
+    events.filter((e) =>
+      ["message", "handoff", "diff", "tool", "files"].includes(e.type),
+    ),
+  );
+  assert.deepEqual(
+    rows.map((e) => e.type),
+    ["work", "message"],
+  );
+  assert.equal(rows[1].reply, true);
+  assert.ok(rows[0].items.some((e) => e.type === "diff"));
+});
+test("read-only workers return one synthesized answer without claiming completion", async () => {
+  const { r, events, backups } = harness();
+  const previous = r.call;
+  r.call = async (a, p, ...rest) => {
+    if (a.id === "3")
+      return { body: { summary: "No online evidence", edits: [] } };
+    if (p.includes("Reply with a single")) {
+      assert.match(p, /No online evidence/);
+      return {
+        body: {
+          summary: "No files changed. I could not verify online claims.",
+        },
+      };
+    }
+    return previous(a, p, ...rest);
+  };
+  assert.equal(await r.execute(), "No changes made");
+  assert.equal(backups.length, 0);
+  assert.deepEqual(
+    events.filter((e) => e.reply).map((e) => e.text),
+    ["No files changed. I could not verify online claims."],
+  );
+});
+test("legacy transcripts hide team reports and success footers but preserve answers and failures", () => {
+  const rows = transcript([
+    { from: "You", text: "help" },
+    { type: "message", text: "assignment" },
+    { type: "handoff", text: "Plan sent" },
+    { type: "message", text: "answer" },
+    { type: "done", text: "Reviewed and tested" },
+    { from: "You", text: "again" },
+    { type: "message", text: "worker" },
+    { type: "done", error: true, text: "Stopped" },
+  ]);
+  assert.deepEqual(
+    rows.filter((m) => m.type !== "work").map((m) => m.text),
+    ["help", "answer", "again", "Stopped"],
+  );
+});
+test("project questions return one answer without exposing planning notes", async () => {
+  const { r, events } = harness({
+    call: async () => ({ body: { answerOnly: true, summary: "Yes." } }),
+  });
+  await r.execute();
+  assert.deepEqual(
+    events.filter((e) => e.reply).map((e) => e.text),
+    ["Yes."],
+  );
+});

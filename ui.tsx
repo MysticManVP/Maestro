@@ -1,4 +1,5 @@
-import { Action, Answer, ActivityPanel } from "./chat";
+import { transcript } from "./transcript";
+import { Conversation, ActivityPanel } from "./chat";
 import { useState as state, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -644,7 +645,10 @@ function App() {
         return;
       }
       if (type === "partial") {
-        setPartial((old) => ({ ...old, [id]: text }));
+        setPartial((old) => ({
+          ...old,
+          [id]: { ...e, role: roster.current.find((t) => t.id === id)?.role },
+        }));
         return;
       }
       if (type === "message" || type === "status")
@@ -682,7 +686,13 @@ function App() {
           Object.fromEntries(
             Object.entries(old).map(([k, t]: any) => [
               k,
-              { ...t, blocked: e.error },
+              {
+                ...t,
+                blocked: e.error,
+                ...(e.text === "No changes made"
+                  ? { stage: "Pending", noChanges: true }
+                  : {}),
+              },
             ]),
           ),
         );
@@ -981,7 +991,7 @@ function App() {
       team: team.filter((t) => !t.id.startsWith("extra")),
       settings: { ...s, test },
       routes: edges,
-      history: chat
+      history: transcript(chat)
         .filter((x) => x.type === "message" || x.from)
         .slice(-6)
         .map((x) => ({
@@ -1506,58 +1516,19 @@ function App() {
                     f.scrollHeight - f.scrollTop - f.clientHeight < 60;
                 }}
               >
-                {chat.map((m, i) =>
-                  [
-                    "tool",
-                    "diff",
-                    "files",
-                    "check",
-                    "handoff",
-                    "spawn",
-                    "done",
-                  ].includes(m.type) ? (
-                    <Action
-                      key={chatId + ":" + i}
-                      m={m}
-                      inspect={inspect}
-                      output={
-                        m.key && m.key === stats[m.id]?.command
-                          ? stats[m.id].output
-                          : ""
-                      }
-                    />
-                  ) : (
-                    <div
-                      className={
-                        "entry " +
-                        (m.from === "You" ? "mine" : m.error ? "failed" : "")
-                      }
-                      key={i}
-                    >
-                      {m.from !== "You" && (
-                        <strong>{m.from || m.role || "Maestro"}</strong>
-                      )}
-                      {m.from === "You" ? m.text : <Answer text={m.text} />}
-                      {typeof m.lesson === "string" && (
-                        <button
-                          onClick={() => {
-                            G(false);
-                            N(m.lesson);
-                            P("Memory");
-                          }}
-                        >
-                          Save lesson
-                        </button>
-                      )}
-                    </div>
-                  ),
-                )}
-                {Object.entries(pendingText).map(([id, text]) => (
-                  <div key={id} className="entry">
-                    <strong>{team.find((t) => t.id === id)?.role}</strong>
-                    <Answer text={text} />
-                  </div>
-                ))}
+                <Conversation
+                  key={chatId}
+                  rows={transcript(chat)}
+                  pending={Object.values(pendingText)}
+                  stats={stats}
+                  inspect={inspect}
+                  busy={busy}
+                  lesson={(text) => {
+                    G(false);
+                    N(text);
+                    P("Memory");
+                  }}
+                />
                 {modal === "Start" && <div className="entry mine">{msg}</div>}
               </div>
             ) : inline ? (
@@ -1770,7 +1741,11 @@ function App() {
                                 {t.text}
                                 <small>
                                   {team.find((x) => x.id === t.id)?.role}{" "}
-                                  {t.blocked ? "· Blocked" : ""}
+                                  {t.noChanges
+                                    ? "· No edits"
+                                    : t.blocked
+                                      ? "· Blocked"
+                                      : ""}
                                 </small>
                               </button>
                             ))}
@@ -1887,7 +1862,7 @@ function App() {
                   <p>
                     {skill
                       ? "Save a procedure as instructions for future runs."
-                      : "Session conversations stay in memory. Save useful lessons and preferences here."}{" "}
+                      : "Chats are saved locally. Save preferences here to share them across chats."}{" "}
                     Enabled items are shared with all selected providers on your
                     next run.
                   </p>
