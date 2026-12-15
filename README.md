@@ -2,7 +2,7 @@
 
 A Windows desktop workspace for a team of coding agents. Assign roles across Codex, Claude Code and Antigravity, review file proposals and follow progress on a live team map.
 
-[Download the Windows x64 installer](https://github.com/vijaypenmetsa2/Maestro/releases/latest) · [Implementation plan](Maestro-Plan.md)
+[Download Maestro for Windows x64](https://github.com/vijaypenmetsa2/Maestro/releases/latest/download/Maestro-Windows-x64.exe) · [Release notes and checksums](https://github.com/vijaypenmetsa2/Maestro/releases/latest) · [Implementation plan](Maestro-Plan.md)
 
 ![Maestro chat](team.png)
 
@@ -14,7 +14,7 @@ Chat opens in black by default. Use **Agent map** in the top bar to view the tea
 
 ## Start a session
 
-1. Run Maestro-Windows-x64.exe. This preview is unsigned. Check the SHA-256 digest on the release before installing.
+1. Download `Maestro-Windows-x64.exe`. The installer is unsigned. Verify its SHA-256 checksum against the release notes before running it.
 2. In **Connections**, install any missing tools and sign in with the provider's own CLI. Refresh tools after installation. Windows may require restarting Maestro to see PATH changes. GitHub CLI signed in to the repository is needed for the in-app update button.
 3. Open a trusted project. Open **Agent map** and choose a provider and reasoning effort on each node. Choose a model from the provider dropdown or use Provider default for CLI agents. Click the refresh icon beside the model to rediscover installed models. Effort support varies by model. Ollama uses port 11434. In **Connections → LM Studio → Server address**, paste a trusted HTTP or HTTPS URL, test it and choose **Save and connect**. This address is used for discovery and completions. Only servers that accept requests without an API key are supported for this connection. Direct API providers require their own keys. Model availability reflects what each service reports and an entry in the catalog does not guarantee chat compatibility.
 4. Try **Planning** first. For edits, select **Supervised**, describe one small change and choose the verification command. Install the project's own runtime and dependencies first. Selecting npm test also runs existing lint and build scripts. The manager assigns work to connected workers. Add an agent and customize its role for specialized work.
@@ -23,7 +23,7 @@ Chat opens in black by default. Use **Agent map** in the top bar to view the tea
 
 Start a message with `@Planner ` or another role name for a direct reply without file changes. During execution, guidance is picked up on subsequent turns. Apply switch now restarts an active provider request with its handoff packet. Failed requests allow retry, takeover or stop. Drag between handles to share summaries along a connection. Double-click a link to remove it. Core planning and review stages are fixed.
 
-## Boundaries of this preview
+## Usage and limitations
 
 - Use trusted repositories and CLI configurations. Maestro runs providers in temporary directories and applies structured text proposals in the host. Native CLI policies, account settings, session history and hooks are independent. Manual asks about Maestro actions, not every internal provider operation. Planning does not apply project edits. Autonomous can write files and run project scripts as your Windows user.
 - Project paths, selected text, previous summaries, verification status and enabled memory can reach selected providers. Heuristic filtering cannot guarantee secret removal. Avoid projects containing sensitive data. Native tool accounts control their own charges. API keys, settings, saved memory and the last ten checkpoint batches use Electron safeStorage and local SQLite.
@@ -41,4 +41,4 @@ Use Windows x64 with Node.js 24 and npm. Run `npm ci`, then `npm start`. The hos
 - `npm run smoke` opens all desktop views in an isolated hidden window.
 - `node integration.js` is an optional live test using all three configured CLI accounts. It consumes provider usage and changes a synthetic text fixture in a temporary folder.
 
-The plan describes intended behavior beyond this preview. See [Security and privacy](SECURITY.md) before running code. Source code is MIT licensed. Third-party tools retain their own terms.
+The plan includes features beyond the current release. See [Security and privacy](SECURITY.md) before running code. Source code is MIT licensed. Third-party tools retain their own terms.
