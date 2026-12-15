@@ -1,6 +1,6 @@
 {
   "name": "maestro-desktop",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "A Windows workspace for AI coding teams",
   "main": "out/main.js",
   "scripts": {
@@ -48,7 +48,11 @@
   "build": {
     "appId": "io.github.vijaypenmetsa2.maestro",
     "files": [
-      "out/**/*"
+      "out/index.html",
+      "out/main.js",
+      "out/ui.js",
+      "out/ui.css",
+      "out/preload.js"
     ],
     "win": {
       "icon": "maestro.ico",
@@ -60,6 +64,13 @@
       "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
       "include": "installer.nsh"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
     }
   }
 }

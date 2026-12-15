@@ -1,11 +1,11 @@
 !macro customInstall
-  nsExec::ExecToStack 'where.exe codex'
+  nsExec::ExecToStack '"$SYSDIR\where.exe" codex'
   Pop $0
   Pop $1
-  nsExec::ExecToStack 'where.exe claude'
+  nsExec::ExecToStack '"$SYSDIR\where.exe" claude'
   Pop $2
   Pop $3
-  nsExec::ExecToStack 'where.exe agy'
+  nsExec::ExecToStack '"$SYSDIR\where.exe" agy'
   Pop $4
   Pop $5
   ${If} $0 != 0

@@ -27,7 +27,17 @@ let run = new Run({
     retries: 1,
     extra: 0,
   },
-  snapshot() {},
+  snapshot(changes) {
+    const [change] = changes;
+    if (
+      changes.length !== 1 ||
+      change.name !== "answer.txt" ||
+      change.before !== "41" ||
+      change.after.trim() !== "42"
+    ) {
+      throw Error("Refusing a change outside the synthetic fixture");
+    }
+  },
   send(e) {
     if (e.type === "question") {
       const allow =

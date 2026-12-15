@@ -5,3 +5,16 @@ out/
 *.png
 .env*
 .cache/
+*.sqlite*
+*.db
+*.pem
+*.pfx
+*.p12
+*.key
+*.exe
+*.zip
+*.7z
+*.dmp
+*.crash
+credentials*.json
+secrets*.json

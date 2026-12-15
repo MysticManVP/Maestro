@@ -1,3 +1,4 @@
+const { toolEnv } = require("./privacy");
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const { bins, exec, detect } = require("./providers");
@@ -138,18 +139,7 @@ function codex(cwd, env, catalog = false) {
 async function readQuotas(publish = () => {}) {
   detect();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maestro-quota-"));
-  const env = { ...process.env };
-  for (const k of [
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "OPENAI_API_KEY",
-    "CODEX_API_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_API_KEY",
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-  ])
-    delete env[k];
+  const env = toolEnv("agent");
   const query = (id, args, input = "") =>
     exec(
       bins[id],

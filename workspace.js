@@ -1,12 +1,19 @@
+const { sensitive } = require("./privacy");
 const fs = require("node:fs"),
   path = require("node:path"),
   { createTwoFilesPatch } = require("diff"),
   { bins, exec } = require("./providers");
 const blocked =
-  /^(?:\.|node_modules$|dist$|vendor$|target$|build$|out$|bin$|obj$|__pycache__|coverage$|(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))|(?:secret|credential|password|private[-_]key|api[-_]key)|\.(?:env|pem|key|pfx|p12|exe|dll|bat|cmd|lnk|com|msi|sys|cer|der|kdbx|sqlite|db|ico|png|jpe?g|pdf|gif|zip|woff2?|mp[34]|lock)$/i;
+  /^(?:\.|node_modules$|dist$|vendor$|target$|build$|out$|bin$|obj$|__pycache__|coverage$|(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))|(?:secret|credential|password|private[-_]key|api[-_]key|id_rsa|id_ed25519|access[-_]token|service[-_]account|kubeconfig)|\.(?:env|pem|key|pfx|p12|exe|dll|bat|cmd|lnk|com|msi|sys|cer|der|kdbx|sqlite|db|ico|png|jpe?g|pdf|gif|zip|woff2?|mp[34]|lock)$/i;
 function locate(root, name) {
   if (typeof name !== "string" || name.length > 230)
     throw Error("Invalid project path");
+  if (
+    fs.lstatSync(root).isSymbolicLink() ||
+    path.resolve(root).toLowerCase() !==
+      fs.realpathSync.native(root).toLowerCase()
+  )
+    throw Error("Project root changed");
   let f = root;
   for (let part of name.split("/")) {
     if (
@@ -34,6 +41,7 @@ function read(root, name) {
   if (fs.statSync(file).size > 100000) throw Error("File too large: " + name);
   let text = fs.readFileSync(file, "utf8");
   if (
+    sensitive(text) ||
     /[\u0000\ufffd]|-----BEGIN .*PRIVATE KEY|(?:sk-|ghp_|github_pat_)[A-Za-z0-9_-]{20,}|(?:token|password|secret|api[_-]?key)\s*[:=]\s*['"]?[A-Za-z0-9_./+-]{12}/i.test(
       text,
     )
@@ -113,7 +121,8 @@ function proposal(root, base, edits) {
       if (
         used.has(n.toLowerCase()) ||
         typeof after !== "string" ||
-        after.length > 100000 ||
+        sensitive(after) ||
+        Buffer.byteLength(after) > 100000 ||
         after.includes("\0")
       )
         throw Error("Invalid file proposal");
@@ -131,9 +140,18 @@ function diff(changes) {
     .join("\n");
 }
 function verify(root, changes) {
-  for (let c of changes)
+  for (let c of changes) {
+    if (
+      c.after !== null &&
+      (typeof c.after !== "string" ||
+        Buffer.byteLength(c.after) > 100000 ||
+        sensitive(c.after) ||
+        /[\u0000\ufffd]/.test(c.after))
+    )
+      throw Error("Unsafe or oversized change: " + c.name);
     if (read(root, c.name) !== c.before)
       throw Error("Changed since snapshot: " + c.name);
+  }
 }
 function apply(root, changes) {
   verify(root, changes);

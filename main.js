@@ -1,3 +1,4 @@
+const { toolEnv } = require("./privacy");
 const {
   app,
   BrowserWindow,
@@ -143,6 +144,7 @@ async function handle(method, d) {
               : ["login"],
           {
             detached: true,
+            env: toolEnv(d === "GitHub" ? "github" : "agent"),
             stdio: "ignore",
             cwd: os.homedir(),
           },
@@ -229,9 +231,21 @@ async function handle(method, d) {
     case "run": {
       if (!root || run)
         throw Error("Choose a folder and finish any active run first");
+      const modes = ["Supervised", "Manual", "Planning", "Autonomous"];
+      if (
+        !modes.includes(d.settings.mode) ||
+        !Array.isArray(d.team) ||
+        d.team.length < 4 ||
+        d.team.some((a) => a.mode && !modes.includes(a.mode))
+      )
+        throw Error("Invalid team or permission mode");
       let { global, local } = project();
       run = new Run({
-        ...d,
+        goal: d.goal,
+        team: d.team,
+        settings: d.settings,
+        history: d.history,
+        routes: d.routes,
         lmBase: load("lmBase", defaultLM),
         root,
         send(e) {
@@ -349,7 +363,15 @@ app.whenReady().then(() => {
   win.webContents.session.setPermissionRequestHandler((_, __, cb) => cb(false));
   win.on("close", () => run?.stop());
   ipcMain.handle("request", (e, m, d) => {
-    if (e.senderFrame === win.webContents.mainFrame) return handle(m, d);
+    if (
+      e.sender === win.webContents &&
+      e.senderFrame === win.webContents.mainFrame &&
+      e.senderFrame.url ===
+        require("node:url").pathToFileURL(path.join(__dirname, "index.html"))
+          .href
+    )
+      return handle(m, d);
+    throw Error("Unexpected IPC source");
   });
   win.loadFile(path.join(__dirname, "index.html"));
   win.webContents.on("did-finish-load", async () => {

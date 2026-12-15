@@ -1,3 +1,4 @@
+const { toolEnv } = require("./privacy");
 const { spawn, spawnSync } = require("node:child_process"),
   fs = require("node:fs"),
   path = require("node:path"),
@@ -33,11 +34,19 @@ function exec(
   signal,
   input = "",
   report = () => {},
-  env = process.env,
+  env = file === bins.GitHub ? toolEnv("github") : toolEnv("tool"),
 ) {
   return new Promise((resolve, reject) => {
     if (!file) return reject(Error("Tool missing. Check Connections."));
     signal?.throwIfAborted();
+    if (file === bins.Git)
+      args = [
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.hooksPath=NUL",
+        ...args,
+      ];
     const child = spawn(file, args, {
       cwd,
       windowsHide: true,
@@ -194,6 +203,8 @@ async function invoke(
   }
   if (!["Claude", "Codex", "Antigravity"].includes(p))
     throw Error("Unknown provider");
+  if (m && (m.startsWith("-") || m.length > 500 || /[\x00-\x1f]/.test(m)))
+    throw Error("Invalid model identifier");
   let args = m ? ["--model", m] : [];
   if (p === "Codex")
     args = [
@@ -236,19 +247,7 @@ async function invoke(
             "--print=",
           ];
   }
-  const env = { ...process.env };
-  for (let k of [
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "OPENAI_API_KEY",
-    "CODEX_API_KEY",
-    "GOOGLE_API_KEY",
-    "GEMINI_API_KEY",
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "ELECTRON_RUN_AS_NODE",
-  ])
-    delete env[k];
+  const env = toolEnv("agent");
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maestro-"));
   try {
     const output = await exec(

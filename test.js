@@ -280,3 +280,70 @@ test("API model discovery follows provider pagination and deduplicates IDs", asy
     ["one", "two"],
   );
 });
+
+test("project tools only inherit the minimum environment", () => {
+  const { toolEnv } = require("./privacy");
+  const env = {
+    Path: "bin",
+    SystemRoot: "windows",
+    Cloud_Secret: "example",
+    GH_TOKEN: "example",
+    NODE_OPTIONS: "example",
+    CODEX_HOME: "custom",
+  };
+  assert.deepEqual(toolEnv("test", env), {
+    Path: "bin",
+    SystemRoot: "windows",
+  });
+  assert.equal(toolEnv("agent", env).GH_TOKEN, undefined);
+  assert.equal(toolEnv("agent", env).CODEX_HOME, "custom");
+  assert.equal(toolEnv("github", env).GH_TOKEN, "example");
+});
+test("sensitive files, changes and prompts do not cross the provider boundary", async () => {
+  let calls = 0;
+  const { root, r } = harness({
+    call: async () => {
+      calls++;
+      throw Error("unexpected request");
+    },
+  });
+  const content = JSON.stringify({ password: "synthetic-value" });
+  fs.writeFileSync(path.join(root, "sample.json"), content);
+  assert.deepEqual(w.context(root, ["sample.json"], "sample"), {});
+  assert.throws(() => w.proposal(root, {}, [{ path: "extra.txt", content }]));
+  assert.throws(() =>
+    w.apply(root, [{ name: "extra.txt", before: null, after: content }]),
+  );
+  r.goal = "Review password=" + "synthetic-value";
+  await assert.rejects(r.execute(), /credentials/);
+  assert.equal(calls, 0);
+});
+test("test stdout stays local and does not enter reviewer evidence", async () => {
+  const { root, r } = harness();
+  fs.writeFileSync(
+    path.join(root, "sample.test.js"),
+    "console.log('local diagnostic');require('node:test')('test',()=>{})",
+  );
+  r.settings.test = "node --test";
+  const check = await Run.prototype.check.call(r, r.team[0], root);
+  assert.equal(check.passed, true);
+  assert.doesNotMatch(JSON.stringify(check), /local diagnostic/);
+});
+test("changing provider during a supervised file approval requires a new decision", async () => {
+  const { r } = harness();
+  r.settings.mode = "Supervised";
+  let approvals = [];
+  r.send = (e) => {
+    if (e.type !== "question") return;
+    approvals.push(e.text);
+    if (approvals.length === 1) r.switch({ id: e.id, provider: "replacement" });
+    queueMicrotask(() =>
+      r.answer({
+        id: e.qid,
+        value: approvals.length === 1 ? "Approve" : "Stop",
+      }),
+    );
+  };
+  await assert.rejects(r.execute(), /Stopped/);
+  assert.match(approvals[1], /replacement/);
+});

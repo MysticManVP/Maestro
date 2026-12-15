@@ -1,3 +1,4 @@
+const { toolEnv } = require("./privacy");
 const { bins, detect, exec } = require("./providers");
 const { codex } = require("./quotas");
 const os = require("node:os"),
@@ -110,18 +111,7 @@ function signed(value) {
 async function connections(base, getKey) {
   detect();
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maestro-tools-"));
-  const env = { ...process.env };
-  for (const k of [
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "OPENAI_API_KEY",
-    "CODEX_API_KEY",
-    "GOOGLE_API_KEY",
-    "GEMINI_API_KEY",
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-  ])
-    delete env[k];
+  const env = toolEnv("agent");
   const query = (name, args, input = "") =>
     exec(
       bins[name],
@@ -130,7 +120,7 @@ async function connections(base, getKey) {
       AbortSignal.timeout(14000),
       input,
       () => {},
-      name === "GitHub" ? process.env : env,
+      name === "GitHub" ? toolEnv("github") : env,
     ).catch((e) =>
       /not logged in|not signed in|please log in|please run .*login|not authenticated|loggedIn":\s*false/i.test(
         e.message,

@@ -1,9 +1,10 @@
-Maestro 0.1.3 · Windows x64 private preview
+Maestro 0.1.4 · Windows x64 preview
 
-- Select a model from a provider-specific dropdown in the agent inspector or takeover dialog. Refresh the catalog without typing IDs.
-- Permission menus now follow the active theme.
-- Connections checks account status for Codex, Claude Code, Antigravity and GitHub CLI. Git and local servers show installation or connectivity instead.
-- Use Connections → LM Studio → Server address to test and save your server URL.
-- Usage refreshes on activity and focus, every 30 seconds during runs and every minute while visible. Provider reporting may lag.
+Use this release in place of earlier private builds.
 
-The installer is unsigned. Compare its SHA-256 digest with SHA256SUMS.txt before installation.
+- Restricts inherited environment variables for agents and project commands.
+- Keeps raw verification logs local and checks outgoing requests for likely credentials.
+- Rechecks supervised file sharing on retries and provider changes.
+- Restricts packaged application contents, verifies the application archive on startup and tightens desktop message handling.
+
+Use only trusted projects and providers. Project commands can access your files and network with your Windows account permissions. This preview is unsigned. Compare the installer SHA-256 with SHA256SUMS.txt. See SECURITY.md for limitations.

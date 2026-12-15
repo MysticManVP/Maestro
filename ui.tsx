@@ -1926,6 +1926,18 @@ function App() {
               <>
                 <h2>Start a {s.mode.toLowerCase()} run?</h2>
                 <p>{info.root}</p>
+                {team.some((t) => t.provider === "LM Studio") && (
+                  <p>LM Studio server · {info.lmBase}</p>
+                )}
+                {s.mode !== "Planning" &&
+                  team.some((t) => (t.mode || s.mode) === "Autonomous") && (
+                    <p className="error">
+                      Autonomous access is enabled. Project scripts and
+                      generated code can run as your Windows user without
+                      further prompts. Only continue with trusted projects and
+                      tools.
+                    </p>
+                  )}
                 <p>
                   Selected project text, file names, recent chat and enabled
                   memories may be sent to{" "}
