@@ -449,3 +449,132 @@ test("live text contains only the leading assistant summary", () => {
   assert.equal(summaryPrefix('{"summary":"Done","edits":[{}]}'), "Done");
   assert.equal(summaryPrefix('{"other":"hidden"}'), "");
 });
+
+test("all five HTTP providers request streams and decode split UTF-8 events", async () => {
+  const { invoke } = require("./providers"),
+    original = global.fetch;
+  try {
+    for (const provider of [
+      "Ollama",
+      "LM Studio",
+      "Anthropic API",
+      "Gemini API",
+      "OpenAI API",
+    ]) {
+      const parts = [
+        '{"summary":"Rain 🌧',
+        ' falls","edits":[{"content":"hidden"}]}',
+      ];
+      const anthropic = provider === "Anthropic API";
+      const events = parts.map((text) =>
+        anthropic
+          ? { type: "content_block_delta", delta: { type: "text_delta", text } }
+          : { choices: [{ delta: { content: text } }] },
+      );
+      events.unshift(
+        anthropic
+          ? { type: "message_start", message: { usage: { input_tokens: 12 } } }
+          : { choices: [{ delta: { reasoning: "hidden" } }] },
+      );
+      events.push(
+        anthropic
+          ? { type: "message_delta", usage: { output_tokens: 8 } }
+          : { usage: { total_tokens: 20 } },
+      );
+      const bytes = Buffer.from(
+        events.map((e) => "data: " + JSON.stringify(e) + "\r\n\r\n").join("") +
+          "data: [DONE]",
+      );
+      let progress = [];
+      global.fetch = async (url, init) => {
+        assert.equal(JSON.parse(init.body).stream, true);
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              for (const b of bytes) c.enqueue(Uint8Array.of(b));
+              c.close();
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      };
+      const r = await invoke(
+        { provider, model: "fixture" },
+        "test",
+        undefined,
+        () => {},
+        () => "test",
+        undefined,
+        (s) => progress.push(s),
+      );
+      assert.deepEqual(progress, ["Rain 🌧", "Rain 🌧 falls"]);
+      assert.equal(r.tokens, 20);
+      assert.equal(r.body, parts.join(""));
+    }
+  } finally {
+    global.fetch = original;
+  }
+});
+test("provider events expose tool names and status without arguments or reasoning", () => {
+  const tools = [],
+    visible = [];
+  const s = require("./stream").streamEvents(
+    (v) => visible.push(v),
+    (...args) => tools.push(args),
+  );
+  s.event({
+    method: "item/started",
+    params: { item: { id: "1", type: "commandExecution", command: "hidden" } },
+  });
+  s.event({
+    method: "item/completed",
+    params: {
+      item: { id: "1", type: "commandExecution", status: "completed" },
+    },
+  });
+  s.event({
+    type: "stream_event",
+    event: {
+      type: "content_block_start",
+      content_block: {
+        id: "2",
+        type: "tool_use",
+        name: "Read",
+        input: "hidden",
+      },
+    },
+  });
+  s.event({
+    message: {
+      content: [{ type: "tool_result", tool_use_id: "2", is_error: true }],
+    },
+  });
+  s.event({
+    event: "step_update",
+    step_update: { step_type: "thinking", text_delta: '{"summary":"hidden"}' },
+  });
+  s.event({
+    event: "step_update",
+    step_update: { text_delta: '{"summary":"hello"}' },
+  });
+  assert.deepEqual(visible, ["hello"]);
+  assert.deepEqual(tools, [
+    ["Shell", "running", "1"],
+    ["Shell", "done", "1"],
+    ["Read", "running", "2"],
+    ["Read", "failed", "2"],
+  ]);
+});
+test("project tool rows track file work from start through completion", async () => {
+  const { r, events } = harness();
+  await r.execute();
+  for (const name of ["List files", "Read", "Edit"]) {
+    const rows = events.filter((e) => e.type === "tool" && e.text === name);
+    assert.deepEqual(
+      rows.map((r) => r.status),
+      ["running", "done"],
+    );
+    assert.equal(rows[0].key, rows[1].key);
+    if (name === "Read") assert.match(rows[1].detail, /value.txt/);
+  }
+});

@@ -9,7 +9,7 @@ Use the latest release. Versions through 0.1.3 are superseded private previews. 
 - Selected providers can receive project paths, file contents, task instructions, review diffs, prior summaries and enabled memories. Sensitive text detection is best effort. Use a project copy without secrets, private records or production data. Keep unsaved drafts and chat free of credentials.
 - The host limits inherited environment variables. Project test logs stay local. The coordinator sends the verification command label and pass or fail status. Providers and CLI history have separate retention policies. Maestro checks account usage, model catalogs and releases automatically.
 - Use a trusted LM Studio URL. HTTP transmits content in clear text. Prefer loopback or HTTPS. Recheck the endpoint before sharing code.
-- API keys, settings, saved memories, usage counters and checkpoints use local SQLite storage with Electron safeStorage. Encryption at rest does not defend against software running as your Windows user. Starting a new session does not erase saved memories, keys or recovery checkpoints.
+- Saved chats (including messages, diffs and tool labels), project lists, API keys, settings, saved memories, usage counters and checkpoints use local SQLite storage with Electron safeStorage. Encryption at rest does not defend against software running as your Windows user. Use the conversation menu to delete a chat. Starting a new chat does not erase prior conversations, saved memories, keys or recovery checkpoints.
 
 ## Downloads
 

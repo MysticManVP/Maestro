@@ -74,6 +74,27 @@ class Run {
       ? "Planning"
       : a.mode || this.settings.mode;
   }
+  async tool(a, name, target, action) {
+    const key = crypto.randomUUID();
+    const report = (status, detail) =>
+      this.event(a, "tool", name, { key, status, detail: safeLog(detail) });
+    report("running", target);
+    try {
+      const value = await action();
+      report(
+        "done",
+        name === "Read"
+          ? Object.keys(value).join("\n") || "No matching files"
+          : name === "List files"
+            ? value.length + " paths"
+            : target,
+      );
+      return value;
+    } catch (err) {
+      report("failed", target);
+      throw err;
+    }
+  }
   async turn(a, job, context) {
     for (;;) {
       this.abort.signal.throwIfAborted();
@@ -153,6 +174,7 @@ class Run {
         model: a.model,
       });
       try {
+        const requestId = crypto.randomUUID();
         const res = await this.call(
           { ...a },
           prompt,
@@ -163,6 +185,12 @@ class Run {
           (text) => {
             if (!signal.aborted) this.event(a, "partial", text);
           },
+          (name, status, key) =>
+            this.event(a, "tool", name, {
+              status,
+              key: requestId + ":" + key,
+              detail: a.provider,
+            }),
         );
         signal.throwIfAborted();
         let cost = res.cost || ((res.tokens || 0) * (+a.price || 0)) / 1e6;
@@ -235,14 +263,16 @@ class Run {
       );
     this.event(a, "status", "Testing", { activity: test.label });
     try {
-      let output = await exec(
-        test.file,
-        test.args,
-        root,
-        this.abort.signal,
-        "",
-        (d) => this.event(a, "log", d),
-        { ...toolEnv("test"), CI: "true" },
+      let output = await this.tool(a, "Run", test.label, () =>
+        exec(
+          test.file,
+          test.args,
+          root,
+          this.abort.signal,
+          "",
+          (d) => this.event(a, "log", d),
+          { ...toolEnv("test"), CI: "true" },
+        ),
       );
       if (/(?:# tests 0\b|Ran 0 tests|No tests found)/i.test(output))
         throw Error("No tests found");
@@ -262,14 +292,16 @@ class Run {
             "\n" +
             extra.label +
             "\n" +
-            (await exec(
-              extra.file,
-              extra.args,
-              root,
-              this.abort.signal,
-              "",
-              (d) => this.event(a, "log", d),
-              { ...toolEnv("test"), CI: "true" },
+            (await this.tool(a, "Run", extra.label, () =>
+              exec(
+                extra.file,
+                extra.args,
+                root,
+                this.abort.signal,
+                "",
+                (d) => this.event(a, "log", d),
+                { ...toolEnv("test"), CI: "true" },
+              ),
             ));
         }
       }
@@ -311,7 +343,9 @@ class Run {
         );
         return "Reply received";
       }
-      let names = await w.catalog(root, signal);
+      let names = await this.tool(planner, "List files", "Project", () =>
+        w.catalog(root, signal),
+      );
       const directory = names.join("\n").slice(0, 15000);
       let plan = await this.turn(
         planner,
@@ -391,7 +425,9 @@ class Run {
         fs.existsSync(path.join(root, ".git"))
       ) {
         let clean = !(
-          await exec(bins.Git, ["status", "--porcelain"], root, signal)
+          await this.tool(manager, "Git", "status", () =>
+            exec(bins.Git, ["status", "--porcelain"], root, signal),
+          )
         ).trim();
         if (
           clean &&
@@ -402,19 +438,21 @@ class Run {
           )) === "Create worktree"
         ) {
           let tmp = path.join(os.tmpdir(), "Maestro-" + crypto.randomUUID());
-          await exec(
-            bins.Git,
-            [
-              "-c",
-              "core.hooksPath=NUL",
-              "worktree",
-              "add",
-              "--detach",
-              tmp,
-              "HEAD",
-            ],
-            root,
-            signal,
+          await this.tool(manager, "Git", "worktree add", () =>
+            exec(
+              bins.Git,
+              [
+                "-c",
+                "core.hooksPath=NUL",
+                "worktree",
+                "add",
+                "--detach",
+                tmp,
+                "HEAD",
+              ],
+              root,
+              signal,
+            ),
           );
           work = tmp;
           this.event(manager, "log", "Isolated at " + tmp);
@@ -442,11 +480,13 @@ class Run {
                 stage: "Active",
                 key,
               });
-              const base = w.context(
-                work,
-                names,
-                this.goal + " " + task.title,
-                Array.isArray(task.files) ? task.files : [],
+              const base = await this.tool(a, "Read", task.title, () =>
+                w.context(
+                  work,
+                  names,
+                  this.goal + " " + task.title,
+                  Array.isArray(task.files) ? task.files : [],
+                ),
               );
               let r = await this.turn(
                 a,
@@ -520,7 +560,12 @@ class Run {
           signal.throwIfAborted();
           w.verify(work, changes);
           if (work === root) this.snapshot(changes);
-          w.apply(work, changes);
+          await this.tool(
+            manager,
+            "Edit",
+            changes.map((c) => c.name).join("\n"),
+            () => w.apply(work, changes),
+          );
           this.event(
             manager,
             "files",
@@ -563,13 +608,25 @@ class Run {
             signal.throwIfAborted();
             w.verify(root, combined);
             this.snapshot(combined);
-            w.apply(root, combined);
+            await this.tool(
+              manager,
+              "Edit",
+              combined.map((c) => c.name).join("\n"),
+              () => w.apply(root, combined),
+            );
             if (!(await this.check(manager, root)).passed)
               throw Error("Integration checks failed. Inspect checkpoint.");
             w.verify(root, reverse);
             try {
-              w.apply(work, reverse);
-              await exec(bins.Git, ["worktree", "remove", work], root, signal);
+              await this.tool(
+                manager,
+                "Edit",
+                reverse.map((c) => c.name).join("\n"),
+                () => w.apply(work, reverse),
+              );
+              await this.tool(manager, "Git", "worktree remove", () =>
+                exec(bins.Git, ["worktree", "remove", work], root, signal),
+              );
             } catch {
               this.event(manager, "log", "Retained worktree: " + work);
             }

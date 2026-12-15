@@ -1155,3 +1155,212 @@ option {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.app {
+  grid-template-columns: clamp(246px, 19vw, 292px) minmax(0, 1fr);
+}
+aside {
+  padding: 15px 12px 8px;
+}
+aside > * {
+  flex-shrink: 0;
+}
+.brand {
+  font-size: 18px;
+  letter-spacing: -0.5px;
+  padding-bottom: 14px;
+}
+.brand b {
+  width: 27px;
+  height: 27px;
+  font-size: 19px;
+  line-height: 27px;
+  border-radius: 8px;
+}
+.nav.newChat {
+  background: var(--tint);
+  color: var(--ink);
+  padding: 10px;
+  font-weight: 600;
+}
+.findChat {
+  margin: 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px;
+  color: var(--sub);
+}
+.findChat input,
+.threads button {
+  border: 0;
+  background: transparent;
+}
+.findChat input {
+  margin: 0;
+  width: 100%;
+  padding: 9px 3px;
+  font-size: 13px;
+}
+.threads {
+  min-height: 142px;
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+  padding-bottom: 6px;
+}
+.threads .row {
+  gap: 0;
+}
+.threads h6 {
+  margin: 10px;
+}
+.threads button,
+.navGrid button {
+  font-size: 13px;
+  font-weight: 450;
+  text-align: left;
+  color: var(--sub);
+  padding: 7px 6px;
+}
+.threads button:hover,
+.navGrid button:hover,
+.thread:hover,
+.findChat:focus-within {
+  color: var(--ink);
+  background: var(--tint);
+  border-radius: 8px;
+}
+.threads button svg,
+.navGrid button svg {
+  width: 15px;
+  height: 15px;
+}
+.groupHead .grow {
+  padding-left: 0;
+  font-weight: 600;
+}
+.threads .currentGroup,
+.thread.active button {
+  color: var(--ink);
+}
+.threads > small {
+  display: block;
+  margin: 8px 12px;
+  color: var(--sub);
+}
+.thread {
+  border-radius: 7px;
+  margin-left: 18px;
+}
+.thread button:first-child {
+  padding-left: 12px;
+}
+.thread:not(:hover, :focus-within) button:last-child {
+  opacity: 0.35;
+}
+.editChat {
+  margin-left: 20px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.editChat input {
+  width: 100%;
+}
+.navGrid {
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+}
+.navGrid button {
+  gap: 6px;
+  padding: 7px 6px;
+  font-size: 12px;
+}
+.navGrid button:last-child {
+  grid-column: span 2;
+}
+.quotaPanel {
+  margin-top: 9px;
+}
+header {
+  height: 57px;
+  gap: 8px;
+  padding: 0 18px;
+}
+header h2 {
+  min-width: 0;
+  max-width: 38%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  letter-spacing: -0.2px;
+}
+header > *:not(h2) {
+  flex-shrink: 0;
+}
+header button,
+header select {
+  font-size: 12px;
+  padding: 7px 9px;
+}
+.feed {
+  padding: 24px max(4px, calc(50% - 410px)) 24px;
+  scrollbar-width: thin;
+}
+.composerWrap {
+  width: min(100%, 820px);
+}
+.chat .entry {
+  font-size: 15px;
+  line-height: 1.65;
+  margin-bottom: 20px;
+}
+.chat .entry.mine {
+  margin-left: auto;
+  border-radius: 18px;
+  padding: 10px 16px;
+}
+.toolRow summary {
+  min-width: 0;
+}
+.toolRow summary code {
+  font-weight: 400;
+  background: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toolRow summary small {
+  margin-left: auto;
+}
+.toolRow pre {
+  max-height: 160px;
+  overflow: auto;
+}
+.welcome h1 {
+  font-size: clamp(28px, 2.5vw, 38px);
+  font-weight: 500;
+  letter-spacing: -1.25px;
+}
+.compose {
+  border-radius: 20px;
+  padding: 14px;
+}
+.compose textarea {
+  font-size: 16px;
+}
+@media (max-height: 810px) {
+  .navGrid button {
+    padding: 5px;
+  }
+  .quotaPanel button {
+    padding-block: 3px;
+  }
+  .brand {
+    padding-bottom: 8px;
+  }
+}

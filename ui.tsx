@@ -40,7 +40,9 @@ import {
   Code2,
   Boxes,
   X,
-  RotateCcw,
+  SquarePen,
+  Search,
+  Folder,
   Sun,
   Moon,
   MessageCircle,
@@ -524,6 +526,10 @@ function App() {
     [stats, D] = state<any>({}),
     [tasks, K] = state<any>({}),
     [chat, H] = state<any[]>([]),
+    [chatId, setChatId] = state<string>(() => crypto.randomUUID()),
+    [search, filterChats] = state(""),
+    [editing, manage] = state<any>(null),
+    [collapsed, collapse] = state<any>({}),
     [msg, M] = state(""),
     [questions, Q] = state<any[]>([]),
     [err, E] = state(""),
@@ -590,7 +596,7 @@ function App() {
   }
   const addChat = (m) =>
     H((old) => [
-      ...old.slice(-149),
+      ...old,
       {
         ...m,
         role:
@@ -621,6 +627,22 @@ function App() {
         setQuotas((old) => ({ ...old, [e.provider]: e.windows }));
         return;
       }
+      if (type === "tool") {
+        if (e.text === "Run" && e.status === "running")
+          D((old) => ({
+            ...old,
+            [id]: { ...old[id], command: e.key, output: "" },
+          }));
+        H((old) => {
+          const i = old.findIndex((m) => m.type === "tool" && m.key === e.key);
+          const row = {
+            ...e,
+            role: roster.current.find((t) => t.id === id)?.role || "Maestro",
+          };
+          return i < 0 ? [...old, row] : old.map((m, k) => (k === i ? row : m));
+        });
+        return;
+      }
       if (type === "partial") {
         setPartial((old) => ({ ...old, [id]: text }));
         return;
@@ -632,7 +654,16 @@ function App() {
           delete next[id];
           return next;
         });
-      if (type === "done") setPartial({});
+      if (type === "done") {
+        setPartial({});
+        H((old) =>
+          old.map((m) =>
+            m.type === "tool" && m.status === "running"
+              ? { ...m, status: "ended" }
+              : m,
+          ),
+        );
+      }
       if (type === "usage") syncUsage();
       if (type === "recheck") probe(true);
       if (type === "download") return setProgress(e.percent);
@@ -718,6 +749,8 @@ function App() {
           o.tokens = (o.tokens || 0) + e.tokens;
           o.cost = (o.cost || 0) + e.cost;
         }
+        if (type === "log" && o.status === "Testing")
+          o.output = ((o.output || "") + text).slice(-5000);
         if (type === "log" || type === "diff" || type === "message")
           o[type] = ((o[type] || "") + text + "\n").slice(-50000);
         return { ...old, [id]: o };
@@ -736,6 +769,51 @@ function App() {
     if (feed.current && follow.current)
       feed.current.scrollTop = feed.current.scrollHeight;
   }, [chat, page, modal, q, pendingText]);
+  const library = info.library || { projects: [], chats: [] };
+  const saved = useRef<any>(null);
+  useEffect(() => {
+    if (!ready || !chat.length || chat === saved.current) return;
+    saved.current = chat;
+    call("saveChat", { id: chatId, root: info.root, messages: chat }).then(
+      (library) => {
+        if (library) I((old) => ({ ...old, library }));
+      },
+    );
+  }, [chat, chatId, ready]);
+  async function openChat(root, id = "") {
+    if (busy) return;
+    const r = await call("openChat", { root, id });
+    if (!r) return;
+    I((old) => ({ ...old, ...r, messages: undefined }));
+    J(r.tests[0] || "");
+    reset(id, r.messages);
+  }
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (!e.ctrlKey || e.altKey || mapOpen || modal) return;
+      if (e.key.toLowerCase() === "n" && !busy) {
+        e.preventDefault();
+        reset();
+      }
+      if (e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>(".findChat input")?.focus();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [mapOpen, modal, busy, team, edges]);
+  async function changeChat(remove = false) {
+    const library = await call("manageChat", {
+      id: editing.id,
+      title: editing.title,
+      remove,
+    });
+    if (!library) return;
+    I((old) => ({ ...old, library }));
+    if (remove && chatId === editing.id) reset();
+    manage(null);
+  }
   const folder = async () => {
     let r = await call("folder");
     if (r) {
@@ -746,9 +824,20 @@ function App() {
       return true;
     }
   };
-  function reset() {
+  function reset(id = "", messages = []) {
+    follow.current = true;
+    setChatId(id || crypto.randomUUID());
+    saved.current = messages;
+    P("Chat");
+    L("");
+    manage(null);
+    G(false);
+    setPartial({});
+    filterChats("");
+    showMap(false);
+    requestAnimationFrame(() => input.current?.focus());
     chatConsent.current = "";
-    H([]);
+    H(messages);
     D({});
     K({});
     M("");
@@ -776,7 +865,8 @@ function App() {
     ["/usage", "See provider usage"],
     ["/status", "Show current team and activity"],
     ["/diff", "Inspect proposed changes"],
-    ["/clear", "Start a new session"],
+    ["/new", "Start a new chat"],
+    ["/clear", "Start a new chat"],
     ["/stop", "Stop the active run"],
     ["/settings", "Open settings"],
     ["/help", "List available commands"],
@@ -803,7 +893,7 @@ function App() {
     if (v === "/agents") showMap(true);
     if (v === "/settings") P("Settings");
     if (v === "/usage") P("Usage");
-    if (v === "/clear")
+    if (v === "/clear" || v === "/new")
       busy ? E("Stop the run before clearing chat.") : reset();
     if (v === "/stop" && busy) call("stop");
     if (v === "/diff")
@@ -872,6 +962,7 @@ function App() {
     M("");
   }
   function start() {
+    manage(null);
     update({
       team: team.filter((t) => !t.id.startsWith("extra")),
       edges: edges.filter((e) => !e.target.startsWith("extra")),
@@ -885,6 +976,7 @@ function App() {
     P("Chat");
     addChat({ text: msg, from: "You" });
     call("run", {
+      chatRoot: info.root,
       goal: msg.trimStart(),
       team: team.filter((t) => !t.id.startsWith("extra")),
       settings: { ...s, test },
@@ -893,7 +985,7 @@ function App() {
         .filter((x) => x.type === "message" || x.from)
         .slice(-6)
         .map((x) => ({
-          role: x.from || team.find((t) => t.id === x.id)?.role,
+          role: x.from || x.role || team.find((t) => t.id === x.id)?.role,
           summary: x.text.slice(-900),
         })),
     });
@@ -1124,32 +1216,171 @@ function App() {
           <b>ᗰ</b>Maestro
         </div>
         <button
-          className="project"
           disabled={busy}
-          onClick={folder}
-          title={info.root}
+          title="New chat (Ctrl+N)"
+          className="nav newChat"
+          onClick={() => reset()}
         >
-          <FolderOpen />
-          <span className="grow">
-            {info.root?.split("\\").pop() || "Open project"}
-          </span>
-          <ChevronDown size={15} />
+          <SquarePen />
+          New chat
         </button>
-        {Object.entries(views).map(([name, Icon], i) => (
-          <div key={name}>
-            {[0, 3, 7].includes(i) && (
-              <h6>{i === 0 ? "Workspace" : i === 3 ? "Library" : "System"}</h6>
-            )}
+        <label className="findChat">
+          <Search size={15} />
+          <input
+            type="search"
+            title="Search chats (Ctrl+K)"
+            placeholder="Search chats"
+            value={search}
+            onChange={(e) => filterChats(e.target.value)}
+          />
+        </label>
+        <div className="threads">
+          <div className="row">
+            <h6>Projects</h6>
+            <div className="spacer" />
+            <button title="Open project" disabled={busy} onClick={folder}>
+              <FolderOpen size={16} />
+            </button>
+          </div>
+          {[...library.projects, ""].map((root) => {
+            const matches = library.chats.filter(
+              (c) =>
+                c.root === root &&
+                c.title.toLowerCase().includes(search.toLowerCase()),
+            );
+            if (search && !matches.length) return null;
+            const folded = !search && collapsed[root];
+            return (
+              <section key={root}>
+                <div className="row groupHead">
+                  <button
+                    aria-label={folded ? "Expand" : "Collapse"}
+                    aria-expanded={!folded}
+                    onClick={() => collapse({ ...collapsed, [root]: !folded })}
+                  >
+                    {folded ? <ChevronRight /> : <ChevronDown />}
+                  </button>
+                  <button
+                    title={root || "Start without a project"}
+                    disabled={busy}
+                    className={
+                      "grow " + (info.root === root ? "currentGroup" : "")
+                    }
+                    onClick={() => openChat(root)}
+                  >
+                    {root ? <Folder /> : <MessageCircle />}
+                    <span className="grow">
+                      {root ? root.split("\\").pop() || root : "Chats"}
+                    </span>
+                  </button>
+                  <button
+                    title={
+                      root
+                        ? "New chat in project"
+                        : "New chat without a project"
+                    }
+                    disabled={busy}
+                    onClick={() => openChat(root)}
+                  >
+                    <Plus />
+                  </button>
+                </div>
+                {!folded &&
+                  matches.map((c) =>
+                    editing?.id === c.id ? (
+                      <form
+                        key={c.id}
+                        className="editChat"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          changeChat(!!editing.remove);
+                        }}
+                      >
+                        {editing.remove ? (
+                          <small>Delete this chat?</small>
+                        ) : (
+                          <input
+                            autoFocus
+                            value={editing.title}
+                            maxLength={90}
+                            onChange={(e) =>
+                              manage({ ...editing, title: e.target.value })
+                            }
+                          />
+                        )}
+                        <div className="row">
+                          <button
+                            type="button"
+                            title="Cancel"
+                            onClick={() => manage(null)}
+                          >
+                            <X />
+                          </button>
+                          <div className="spacer" />
+                          {!editing.remove && (
+                            <button
+                              type="button"
+                              title="Delete chat"
+                              onClick={() =>
+                                manage({ ...editing, remove: true })
+                              }
+                            >
+                              <Trash2 />
+                            </button>
+                          )}
+                          <button
+                            disabled={!editing.remove && !editing.title.trim()}
+                            title="Confirm"
+                          >
+                            {editing.remove ? "Delete" : <Check />}
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div
+                        key={c.id}
+                        className={
+                          "row thread " +
+                          (chatId === c.id && page === "Chat" ? "active" : "")
+                        }
+                      >
+                        <button
+                          title={c.title}
+                          className="grow"
+                          disabled={busy}
+                          onClick={() => openChat(root, c.id)}
+                        >
+                          <span className="grow">{c.title}</span>
+                        </button>
+                        <button
+                          disabled={busy}
+                          title="Rename or delete"
+                          onClick={() => manage(c)}
+                        >
+                          <Ellipsis />
+                        </button>
+                      </div>
+                    ),
+                  )}
+              </section>
+            );
+          })}
+          {!library.chats.length && (
+            <small>New conversations appear here.</small>
+          )}
+        </div>
+        <div className="navGrid">
+          {Object.entries(views).map(([name, Icon]) => (
             <button
+              key={name}
               className={page === name ? "nav active" : "nav"}
               onClick={() => P(name)}
             >
               <Icon />
               {name}
             </button>
-          </div>
-        ))}
-
+          ))}
+        </div>
         <div className="quotaPanel">
           <div className="row">
             <h6>Usage</h6>
@@ -1196,15 +1427,14 @@ function App() {
             />
           </button>
         </div>
-        <div className="spacer" />
-        <button className="nav" disabled={busy} onClick={reset}>
-          <RotateCcw />
-          New session
-        </button>
       </aside>
       <main>
         <header>
-          <h2>{page}</h2>
+          <h2>
+            {page === "Chat"
+              ? library.chats.find((c) => c.id === chatId)?.title || page
+              : page}
+          </h2>
           <span className="badge">
             <i className={"dot " + (busy ? "Ready" : "")} />
             {busy ? "Running" : "Standby"}
@@ -1278,6 +1508,7 @@ function App() {
               >
                 {chat.map((m, i) =>
                   [
+                    "tool",
                     "diff",
                     "files",
                     "check",
@@ -1285,7 +1516,16 @@ function App() {
                     "spawn",
                     "done",
                   ].includes(m.type) ? (
-                    <Action key={i} m={m} inspect={inspect} />
+                    <Action
+                      key={chatId + ":" + i}
+                      m={m}
+                      inspect={inspect}
+                      output={
+                        m.key && m.key === stats[m.id]?.command
+                          ? stats[m.id].output
+                          : ""
+                      }
+                    />
                   ) : (
                     <div
                       className={

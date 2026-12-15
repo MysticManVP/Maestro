@@ -142,6 +142,12 @@ function jsonBody(body) {
   if (typeof obj.summary !== "string") throw Error("Response needs a summary");
   return obj;
 }
+const {
+  summaryPrefix,
+  streamEvents,
+  readResponse,
+  codex,
+} = require("./stream");
 async function invoke(
   a,
   prompt,
@@ -150,7 +156,9 @@ async function invoke(
   getKey,
   lmBase = "http://127.0.0.1:1234/v1",
   partial = () => {},
+  tool = () => {},
 ) {
+  const stream = streamEvents(partial, tool);
   let p = a.provider,
     m = a.model?.trim(),
     eff = a.effort;
@@ -175,13 +183,18 @@ async function invoke(
         "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
       "Anthropic API": "https://api.anthropic.com/v1/messages",
     }[p];
-    let body = { model: m, messages: [{ role: "user", content: prompt }] },
+    let body = {
+        stream: true,
+        model: m,
+        messages: [{ role: "user", content: prompt }],
+      },
       headers = { "Content-Type": "application/json" };
     if (p === "Anthropic API") {
       headers["x-api-key"] = key;
       headers["anthropic-version"] = "2023-06-01";
       body.max_tokens = 8192;
     } else if (key) headers.Authorization = "Bearer " + key;
+    if (p !== "Anthropic API") body.stream_options = { include_usage: true };
     if (p === "OpenAI API" && eff) body.reasoning_effort = eff;
     const response = await fetch(url, {
       method: "POST",
@@ -192,35 +205,14 @@ async function invoke(
     });
     if (!response.ok)
       throw Error(p + " HTTP " + response.status + " " + response.statusText);
-    const r = await response.json(),
-      u = r.usage || {};
-    return {
-      body:
-        r.choices?.[0]?.message?.content ||
-        r.content?.find((x) => x.type === "text")?.text,
-      tokens: u.total_tokens || (u.input_tokens || 0) + (u.output_tokens || 0),
-      cost: 0,
-    };
+    return readResponse(response, stream);
   }
   if (!["Claude", "Codex", "Antigravity"].includes(p))
     throw Error("Unknown provider");
   if (m && (m.startsWith("-") || m.length > 500 || /[\x00-\x1f]/.test(m)))
     throw Error("Invalid model identifier");
   let args = m ? ["--model", m] : [];
-  if (p === "Codex")
-    args = [
-      "exec",
-      "--skip-git-repo-check",
-      "--ephemeral",
-      "--ignore-user-config",
-      "--sandbox",
-      "read-only",
-      "--json",
-      ...args,
-      ...(eff ? ["-c", 'model_reasoning_effort="' + eff + '"'] : []),
-      "-",
-    ];
-  else {
+  if (p !== "Codex") {
     if (eff) args.push("--effort", eff);
     args =
       p === "Claude"
@@ -252,9 +244,9 @@ async function invoke(
   const env = toolEnv("agent");
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "maestro-"));
   try {
-    let pending = "",
-      streamed = "",
-      last = "";
+    if (p === "Codex")
+      return await codex(bins[p], cwd, env, a, prompt, signal, stream);
+    let pending = "";
     const output = await exec(
       bins[p],
       args,
@@ -274,22 +266,8 @@ async function invoke(
           for (let l of lines) {
             try {
               let e = JSON.parse(l);
-              if (e.type === "stream_event") {
-                const delta = e.event?.delta;
-                if (
-                  delta?.type === "text_delta" &&
-                  typeof delta.text === "string" &&
-                  streamed.length < 50000
-                ) {
-                  streamed += delta.text;
-                  const summary = summaryPrefix(streamed);
-                  if (summary && summary !== last) {
-                    partial(summary);
-                    last = summary;
-                  }
-                }
-                continue;
-              }
+              stream.event(e);
+              if (e.type === "stream_event") continue;
               if (e.type) log(e.type + " " + (e.item?.type || ""));
             } catch {}
           }
@@ -299,27 +277,10 @@ async function invoke(
     );
     return parseResponse(output, p);
   } finally {
+    stream.close();
     try {
       fs.rmdirSync(cwd);
     } catch {}
-  }
-}
-// Only display a leading summary string. Keep edits and private provider events out of chat.
-function summaryPrefix(source) {
-  const prefix = source.match(/^\s*\{\s*"summary"\s*:\s*"/);
-  if (!prefix) return "";
-  let rest = source.slice(prefix[0].length);
-  for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === "\\") i++;
-    else if (rest[i] === '"') {
-      rest = rest.slice(0, i);
-      break;
-    }
-  }
-  try {
-    return JSON.parse('"' + rest + '"');
-  } catch {
-    return "";
   }
 }
 module.exports = {

@@ -115,6 +115,7 @@ async function handle(method, d) {
     case "init":
       return {
         version: app.getVersion(),
+        library: load("library", { projects: [], chats: [] }),
         lmBase: load("lmBase", defaultLM),
         config: load("config", null),
         keys: apis.filter((k) => !!load(k, "")),
@@ -181,10 +182,79 @@ async function handle(method, d) {
         properties: ["openDirectory"],
       });
       if (!r.canceled) {
+        if (run) throw Error("Finish the run first.");
         root = fs.realpathSync(r.filePaths[0]);
-        return project();
+        const library = load("library", { projects: [], chats: [] });
+        library.projects = [
+          root,
+          ...library.projects.filter((x) => x !== root),
+        ];
+        save("library", library);
+        return { ...project(), library };
       }
       break;
+    }
+    case "saveChat": {
+      const library = load("library", { projects: [], chats: [] });
+      if (
+        !/^[0-9a-f-]{36}$/.test(d.id) ||
+        d.root !== root ||
+        !Array.isArray(d.messages)
+      )
+        throw Error("Invalid chat");
+      const existing = library.chats.find((x) => x.id === d.id);
+      if (existing && existing.root !== root) throw Error("Project changed");
+      const title =
+        existing?.title ||
+        d.messages
+          .find((m) => m.from === "You")
+          ?.text?.trim()
+          .replace(/\s+/g, " ")
+          .slice(0, 90) ||
+        "Conversation";
+      library.chats = [
+        { id: d.id, root, title },
+        ...library.chats.filter((x) => x.id !== d.id),
+      ];
+      save("chat:" + d.id, d.messages);
+      save("library", library);
+      return library;
+    }
+    case "openChat": {
+      if (run) throw Error("Finish the run first.");
+      const library = load("library", { projects: [], chats: [] });
+      const row = library.chats.find((x) => x.id === d.id);
+      if (d.id && !row) throw Error("Chat missing");
+      const target = row ? row.root : d.root;
+      if (
+        target !== "" &&
+        (!library.projects.includes(target) ||
+          !fs.existsSync(target) ||
+          fs.realpathSync(target) !== target ||
+          !fs.statSync(target).isDirectory())
+      )
+        throw Error("Project moved or unavailable. Open its folder again.");
+      const messages = row
+        ? load("chat:" + row.id, []).map((m) =>
+            m.type === "tool" && m.status === "running"
+              ? { ...m, status: "interrupted" }
+              : m,
+          )
+        : [];
+      root = target;
+      return { ...project(), library, messages };
+    }
+    case "manageChat": {
+      if (run) throw Error("Finish the run first.");
+      const library = load("library", { projects: [], chats: [] });
+      const row = library.chats.find((x) => x.id === d.id);
+      if (!row) throw Error("Chat missing");
+      if (d.remove) {
+        library.chats = library.chats.filter((x) => x !== row);
+        db.prepare("delete from data where id=?").run("chat:" + d.id);
+      } else if (d.title?.trim()) row.title = d.title.trim().slice(0, 90);
+      save("library", library);
+      return library;
     }
     case "memory":
       if (d.global || root)
@@ -223,6 +293,8 @@ async function handle(method, d) {
       run?.notes.push(d);
       break;
     case "run": {
+      if (d.chatRoot !== root)
+        throw Error("Project changed. Reopen the conversation.");
       if (installing) throw Error("Update in progress");
       if (run) throw Error("Choose a folder and finish any active run first");
       const modes = ["Supervised", "Manual", "Planning", "Autonomous"];
@@ -639,7 +711,21 @@ app.whenReady().then(() => {
         send({ type: "task", id, key: id, text: title, stage: "Active" });
         send({ type: "status", id, text: "Working", activity: title });
       }
+      send({
+        type: "tool",
+        id: "3",
+        text: "Read",
+        detail: "src/search.ts",
+        status: "running",
+        key: "sample",
+      });
       await wait(150);
+      if (
+        !(await js(
+          'document.querySelector(".toolRow")?.innerText.includes("src/search.ts")',
+        ))
+      )
+        throw Error("Tool event missing");
       if (
         !(await js(
           'document.querySelector(".liveTitle")?.innerText.includes("2 subagents working")',
@@ -671,6 +757,48 @@ app.whenReady().then(() => {
       if (await js('!!document.querySelector(".liveTitle")'))
         throw Error("Activity still running");
 
+      await js('document.querySelector(".newChat").click()');
+      await wait(150);
+      if (
+        !(await js(
+          '!!document.querySelector(".welcome")&&!document.querySelector(".feed")',
+        ))
+      )
+        throw Error("New chat failed");
+      await js('document.querySelector(".thread button").click()');
+      await wait(200);
+      if (
+        !(await js(
+          'document.querySelector(".feed")?.innerText.includes("Test reply")',
+        ))
+      )
+        throw Error("Chat restore failed");
+      const sampleRoot = fs.realpathSync(app.getPath("userData"));
+      const savedLibrary = load("library", null);
+      save("library", { ...savedLibrary, projects: [sampleRoot] });
+      const sampleId = crypto.randomUUID();
+      await handle("openChat", { root: sampleRoot });
+      await handle("saveChat", {
+        id: sampleId,
+        root: sampleRoot,
+        messages: [{ from: "You", text: "Project sample" }],
+      });
+      await handle("openChat", { root: "" });
+      const reopened = await handle("openChat", { id: sampleId });
+      if (
+        reopened.root !== sampleRoot ||
+        reopened.messages.length !== 1 ||
+        reopened.messages[0].text !== "Project sample"
+      )
+        throw Error("Project chat mixed");
+      await handle("manageChat", { id: sampleId, title: "Renamed" });
+      const remaining = await handle("manageChat", {
+        id: sampleId,
+        remove: true,
+      });
+      if (remaining.chats.length !== 1 || load("chat:" + sampleId, null))
+        throw Error("Delete failed");
+      await handle("openChat", { root: "" });
       if (testUpdate) {
         delete process.env.GH_TOKEN;
         delete process.env.GITHUB_TOKEN;

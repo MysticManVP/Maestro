@@ -102,7 +102,7 @@ export function Answer({ text }) {
   );
 }
 
-export function Action({ m, inspect }) {
+export function Action({ m, inspect, output }) {
   if (m.type === "diff") {
     const lines = m.text.split("\n"),
       added = lines.filter(
@@ -132,6 +132,36 @@ export function Action({ m, inspect }) {
           {m.text} {m.files.length} file{m.files.length !== 1 ? "s" : ""}
         </summary>
         <pre>{m.files.join("\n")}</pre>
+      </details>
+    );
+  if (m.type === "tool")
+    return (
+      <details
+        className={
+          "action changes toolRow " + (m.status === "failed" ? "failed" : "")
+        }
+      >
+        <summary>
+          {m.status === "running" ? (
+            <LoaderCircle className="spin" />
+          ) : m.status === "failed" ? (
+            <AlertCircle />
+          ) : m.status === "done" ? (
+            <Check className="plus" />
+          ) : (
+            <SquareTerminal />
+          )}
+          <b>{m.text}</b>
+          <code className="grow">{m.detail?.split("\n")[0]}</code>
+          <small>
+            {m.role} · {m.status}
+          </small>
+          <ChevronRight />
+        </summary>
+        <pre>
+          {m.detail}
+          {output ? "\n" + output : ""}
+        </pre>
       </details>
     );
   if (m.type === "check")
