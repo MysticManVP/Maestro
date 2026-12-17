@@ -83,4 +83,4 @@ Stop All cancels queued work, terminates managed process trees, prevents new lau
 
 ## Release policy
 
-Create vijaypenmetsa2/Maestro as private. Publish initial builds only to private GitHub Releases. Review dependency advisories, secrets, permissions, update integrity, third-party licenses and project-data handling. Record findings and fixes. Select an open-source license before publication. Keep the repository private until the user explicitly authorizes public visibility after reviewing the results.
+Create MysticManVP/Maestro as private. Publish initial builds only to private GitHub Releases. Review dependency advisories, secrets, permissions, update integrity, third-party licenses and project-data handling. Record findings and fixes. Select an open-source license before publication. Keep the repository private until the user explicitly authorizes public visibility after reviewing the results.

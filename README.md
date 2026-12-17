@@ -2,7 +2,7 @@
 
 A Windows desktop workspace for a team of coding agents. Assign roles across Codex, Claude Code and Antigravity, review file proposals and follow progress on a live team map.
 
-[Download Maestro for Windows x64](https://github.com/vijaypenmetsa2/Maestro/releases/latest/download/Maestro-Windows-x64.exe) · [Release notes and checksums](https://github.com/vijaypenmetsa2/Maestro/releases/latest) · [Implementation plan](Maestro-Plan.md)
+[Download Maestro for Windows x64](https://github.com/MysticManVP/Maestro/releases/latest/download/Maestro-Windows-x64.exe) · [Release notes and checksums](https://github.com/MysticManVP/Maestro/releases/latest) · [Implementation plan](Maestro-Plan.md)
 
 ![Maestro chat](team.png)
 

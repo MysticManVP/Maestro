@@ -1,4 +1,4 @@
-**[Download Maestro 0.1.8 for Windows x64](https://github.com/vijaypenmetsa2/Maestro/releases/download/v0.1.8/Maestro-Windows-x64.exe)** · [SHA256SUMS.txt](https://github.com/vijaypenmetsa2/Maestro/releases/download/v0.1.8/SHA256SUMS.txt)
+**[Download Maestro 0.1.8 for Windows x64](https://github.com/MysticManVP/Maestro/releases/download/v0.1.8/Maestro-Windows-x64.exe)** · [SHA256SUMS.txt](https://github.com/MysticManVP/Maestro/releases/download/v0.1.8/SHA256SUMS.txt)
 
 ## Updates without a GitHub account
 
@@ -11,4 +11,4 @@ Version 0.1.8 checks public releases and downloads the installer directly. If yo
 - Ask for approval adds checks for file sharing, web requests and project writes. Full access can run project scripts without prompting. Plan is a separate toggle in the header. Choose a verification command under Settings.
 - Usage shows the nearest reported reset beside the provider name or the next rolling token expiry for API and local usage.
 
-Project commands run with your Windows account permissions. See [Security and privacy](https://github.com/vijaypenmetsa2/Maestro/blob/v0.1.8/SECURITY.md).
+Project commands run with your Windows account permissions. See [Security and privacy](https://github.com/MysticManVP/Maestro/blob/v0.1.8/SECURITY.md).
