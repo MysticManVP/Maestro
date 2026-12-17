@@ -256,7 +256,7 @@ function codex(file, cwd, env, a, prompt, signal, stream) {
       }
     });
     send(1, "initialize", {
-      clientInfo: { name: "maestro", title: "Maestro", version: "0.1.8" },
+      clientInfo: { name: "maestro", title: "Maestro", version: "0.1.9" },
       capabilities: { experimentalApi: true },
     });
   });

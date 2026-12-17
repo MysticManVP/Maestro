@@ -1,6 +1,6 @@
 {
   "name": "maestro-desktop",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "A Windows workspace for AI coding teams",
   "main": "out/main.js",
   "scripts": {
@@ -13,16 +13,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vijaypenmetsa2/Maestro.git"
+    "url": "git+https://github.com/MysticManVP/Maestro.git"
   },
   "keywords": [],
-  "author": "vijaypenmetsa2",
+  "author": "MysticManVP",
   "license": "MIT",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/vijaypenmetsa2/Maestro/issues"
+    "url": "https://github.com/MysticManVP/Maestro/issues"
   },
-  "homepage": "https://github.com/vijaypenmetsa2/Maestro#readme",
+  "homepage": "https://github.com/MysticManVP/Maestro#readme",
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",

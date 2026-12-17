@@ -56,7 +56,7 @@ async function download(url, signal, hops = 0) {
           family: 4,
           lookup: (_host, _options, cb) => cb(null, address, 4),
           headers: {
-            "user-agent": "Maestro/0.1.8",
+            "user-agent": "Maestro/0.1.9",
             "accept-encoding": "identity",
             accept:
               "text/html, application/rss+xml, application/xml, text/plain, text/markdown",

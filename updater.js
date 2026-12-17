@@ -3,7 +3,7 @@ const fs = require("node:fs"),
   path = require("node:path");
 const { createHash } = require("node:crypto");
 const { pipeline } = require("node:stream/promises");
-const repo = "vijaypenmetsa2/Maestro";
+const repo = "MysticManVP/Maestro";
 const installer = "Maestro-Windows-x64.exe";
 const headers = {
   "User-Agent": "Maestro-Windows",
