@@ -14,7 +14,7 @@ Chat opens in black by default. Use **Agent map** in the top bar to view the tea
 
 ## Updating
 
-On version 0.1.4 or earlier without GitHub CLI, install 0.1.5 or later once using the download link above. Maestro checks for new releases at startup and every six hours. Use **Settings → Check for updates** to check immediately. When **Update** appears in the top bar, finish active work and save anything you need from the current session. The button downloads and verifies the installer, opens Windows setup and exits Maestro. Complete the installer to finish upgrading.
+On version 0.1.8 or earlier, install 0.1.9 or later once using the download link above. Maestro checks for new releases at startup and every six hours. Use **Settings → Check for updates** to check immediately. When **Update** appears in the top bar, finish active work and save anything you need from the current session. The button downloads and verifies the installer, opens Windows setup and exits Maestro. Complete the installer to finish upgrading.
 
 ## Chat
 
